@@ -9,7 +9,7 @@ class ProfileStore(context: Context) {
 
     private val prefs = context.getSharedPreferences("negatif", Context.MODE_PRIVATE)
 
-    val presets: List<Profile> = Presets.all()
+    val presets: List<Profile> = Presets.all(context)
     val customs: MutableList<Profile> = mutableListOf()
 
     var selectedId: String = prefs.getString(KEY_SELECTED, null) ?: Presets.DEFAULT_ID
@@ -17,17 +17,27 @@ class ProfileStore(context: Context) {
 
     init {
         val raw = prefs.getString(KEY_PROFILES, null)
+        val starters = Presets.starters(context) { newId() }
         if (raw == null) {
-            // Premier lancement : 3 emplacements perso (le maximum de la version gratuite),
-            // partant du profil "Inversé", à calibrer avec la pipette et l'auto.
-            val start = presets.first { it.id == Presets.DEFAULT_ID }
-            for (i in 1..FREE_CUSTOM_PROFILES) customs += start.copyAs(newId(), "Perso $i", false)
+            // Premier lancement : 3 profils perso (le maximum de la version gratuite),
+            // un par type de négatif.
+            customs += starters
             saveProfiles()
         } else {
             runCatching {
                 val arr = JSONArray(raw)
                 for (i in 0 until arr.length()) customs += Profile.fromJson(arr.getJSONObject(i))
             }
+            // Anciennes versions : « Perso 1 à 3 » jamais calibrés deviennent les profils typés (même id).
+            var changed = false
+            customs.forEachIndexed { i, p ->
+                if (i < starters.size && OLD_NAME.matches(p.name) && p.isUntouched()) {
+                    p.name = starters[i].name
+                    p.setFrom(starters[i])
+                    changed = true
+                }
+            }
+            if (changed) saveProfiles()
         }
     }
 
@@ -54,6 +64,7 @@ class ProfileStore(context: Context) {
         /** Profils perso autorisés sans Pro. */
         const val FREE_CUSTOM_PROFILES = 3
 
+        private val OLD_NAME = Regex("Perso [1-3]")
         private const val KEY_PROFILES = "profiles"
         private const val KEY_SELECTED = "selected"
     }

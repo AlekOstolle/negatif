@@ -1,5 +1,6 @@
 package fr.al.negatif
 
+import android.content.Context
 import android.graphics.ColorMatrix
 import android.hardware.camera2.CameraMetadata
 import org.json.JSONArray
@@ -7,12 +8,12 @@ import org.json.JSONObject
 import kotlin.math.pow
 
 /** Balance des blancs appliquée au capteur (fixe = couleurs reproductibles d'une vue à l'autre). */
-enum class Wb(val label: String, val mode: Int) {
-    AUTO("Auto", CameraMetadata.CONTROL_AWB_MODE_AUTO),
-    DAYLIGHT("Lumière du jour", CameraMetadata.CONTROL_AWB_MODE_DAYLIGHT),
-    CLOUDY("Nuageux", CameraMetadata.CONTROL_AWB_MODE_CLOUDY_DAYLIGHT),
-    INCANDESCENT("Tungstène", CameraMetadata.CONTROL_AWB_MODE_INCANDESCENT),
-    FLUORESCENT("Fluorescent", CameraMetadata.CONTROL_AWB_MODE_FLUORESCENT);
+enum class Wb(val title: Int, val icon: Int, val mode: Int) {
+    AUTO(R.string.wb_auto, R.drawable.ic_wb_auto, CameraMetadata.CONTROL_AWB_MODE_AUTO),
+    DAYLIGHT(R.string.wb_daylight, R.drawable.ic_wb_sunny, CameraMetadata.CONTROL_AWB_MODE_DAYLIGHT),
+    CLOUDY(R.string.wb_cloudy, R.drawable.ic_filter_drama, CameraMetadata.CONTROL_AWB_MODE_CLOUDY_DAYLIGHT),
+    INCANDESCENT(R.string.wb_tungsten, R.drawable.ic_wb_incandescent, CameraMetadata.CONTROL_AWB_MODE_INCANDESCENT),
+    FLUORESCENT(R.string.wb_fluorescent, R.drawable.ic_wb_iridescent, CameraMetadata.CONTROL_AWB_MODE_FLUORESCENT);
 
     fun next(): Wb = entries[(ordinal + 1) % entries.size]
 }
@@ -57,6 +58,14 @@ class Profile(
         green = o.green
         blue = o.blue
     }
+
+    /** Normal et Inversé ne se modifient pas. */
+    val editable: Boolean get() = !builtIn
+
+    /** Réglages encore ceux d'un « Inversé » sans retouche (profil perso jamais calibré). */
+    fun isUntouched(): Boolean =
+        invert && wb == Wb.DAYLIGHT && base.all { it == 1f } && lo.all { it == 0f } && hi.all { it == 1f } &&
+            exposure == 0f && contrast == 1f && saturation == 1f && red == 1f && green == 1f && blue == 1f
 
     fun copyAs(newId: String = id, newName: String = name, newBuiltIn: Boolean = builtIn): Profile =
         Profile(newId, newName, newBuiltIn).also { it.setFrom(this) }
@@ -113,14 +122,44 @@ class Profile(
 }
 
 object Presets {
+    const val NORMAL_ID = "p_normal"
     const val DEFAULT_ID = "p_inv"
 
-    fun all(): List<Profile> = listOf(
-        Profile("p_normal", "Normal", true).apply {
+    /** Profils fixes, non modifiables : Normal (diapositive, objet) et Inversé (négatif brut). */
+    fun all(ctx: Context): List<Profile> = listOf(
+        Profile(NORMAL_ID, ctx.getString(R.string.profile_normal), true).apply {
             invert = false
             wb = Wb.AUTO
         },
-        Profile(DEFAULT_ID, "Inversé", true),
+        Profile(DEFAULT_ID, ctx.getString(R.string.profile_inverted), true),
+    )
+
+    /**
+     * Les 3 profils perso de départ, un par grand type de négatif : couleur C-41 (masque orange),
+     * noir et blanc, cinéma ECN-2 (masque plus dense). Points de départ à affiner avec la pipette et Auto.
+     */
+    fun starters(ctx: Context, newId: () -> String): List<Profile> = listOf(
+        Profile(newId(), "C-41").apply {
+            base = floatArrayOf(0.92f, 0.60f, 0.38f)
+            lo = floatArrayOf(0.02f, 0.02f, 0.02f)
+            hi = floatArrayOf(0.72f, 0.72f, 0.72f)
+            contrast = 1.1f
+            saturation = 1.15f
+        },
+        Profile(newId(), ctx.getString(R.string.profile_bw)).apply {
+            base = floatArrayOf(0.86f, 0.86f, 0.86f)
+            lo = floatArrayOf(0.02f, 0.02f, 0.02f)
+            hi = floatArrayOf(0.75f, 0.75f, 0.75f)
+            contrast = 1.15f
+            saturation = 0f
+        },
+        Profile(newId(), "ECN-2").apply {
+            base = floatArrayOf(0.84f, 0.45f, 0.27f)
+            lo = floatArrayOf(0.02f, 0.02f, 0.02f)
+            hi = floatArrayOf(0.70f, 0.70f, 0.70f)
+            contrast = 1.05f
+            saturation = 1.1f
+        },
     )
 }
 

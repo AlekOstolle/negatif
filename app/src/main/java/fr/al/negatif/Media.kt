@@ -119,6 +119,13 @@ object Media {
      * Décode une image (orientation EXIF appliquée), réduite si besoin :
      * maxSide = plus grand côté visé, maxPixels = nombre de pixels maximal.
      */
+    /** Dimensions d'une image sans la décoder (null si illisible). */
+    fun size(context: Context, uri: Uri): Pair<Int, Int>? = runCatching {
+        val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        context.contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it, null, o) }
+        if (o.outWidth > 0 && o.outHeight > 0) o.outWidth to o.outHeight else null
+    }.getOrNull()
+
     fun decode(context: Context, uri: Uri, maxSide: Int = 0, maxPixels: Long = MAX_PIXELS): Bitmap {
         val source = ImageDecoder.createSource(context.contentResolver, uri)
         return ImageDecoder.decodeBitmap(source) { decoder, info, _ ->

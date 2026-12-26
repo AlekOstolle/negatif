@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Material Symbols (Sharp, graisse 300), Google, licence Apache 2.0 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="960"
+    android:viewportHeight="960">
+    <group android:translateX="-0" android:translateY="960">
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M690-50v-160H210v-480H50v-60h160v-160h60v640h640v60H750v160h-60Zm0-280v-360H330v-60h420v420h-60Z" />
+    </group>
+</vector>

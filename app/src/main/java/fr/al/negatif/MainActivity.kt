@@ -3,7 +3,6 @@ package fr.al.negatif
 import android.Manifest
 import android.app.Dialog
 import android.content.ActivityNotFoundException
-import android.content.ContentValues
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
@@ -14,6 +13,8 @@ import android.graphics.ColorMatrixColorFilter
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Rect
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.GradientDrawable
 import android.hardware.camera2.CameraCaptureSession
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraMetadata
@@ -27,12 +28,7 @@ import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import android.provider.MediaStore
 import android.text.Editable
-import android.text.SpannableStringBuilder
-import android.text.Spanned
-import android.text.style.ForegroundColorSpan
-import android.text.style.RelativeSizeSpan
 import android.text.InputType
 import android.text.TextWatcher
 import android.util.Size
@@ -46,18 +42,14 @@ import android.view.ViewGroup
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
-import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.GridLayout
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.RadioButton
-import android.widget.RadioGroup
 import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
-import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -85,7 +77,6 @@ import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
-import java.io.IOException
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -109,28 +100,32 @@ class MainActivity : AppCompatActivity() {
     private lateinit var root: View
     private lateinit var topBar: LinearLayout
     private lateinit var profileScroll: HorizontalScrollView
-    private var lensRing: LensRingView? = null
+    private lateinit var lensRing: LensRingView
     private lateinit var previewView: PreviewView
     private lateinit var cropOverlay: CropOverlayView
     private lateinit var reticle: View
     private lateinit var focusRing: View
     private lateinit var flashView: View
     private lateinit var zoomLabel: TextView
+    private lateinit var infoBanner: TextView
     private lateinit var coverBanner: View
+    private lateinit var bannerIcon: ImageView
     private lateinit var bannerText: TextView
-    private lateinit var bannerAction: TextView
-    private lateinit var rotateButton: View
+    private lateinit var bannerAction: ImageView
+    private lateinit var rotateButton: ImageView
+    private lateinit var coverButton: ImageView
     private lateinit var seriesButton: TextView
-    private lateinit var expoButton: TextView
-    private lateinit var controls: View
+    private lateinit var expoButton: ImageView
+    private lateinit var settingsButton: ImageView
+    private lateinit var controls: LinearLayout
     private lateinit var profileRow: LinearLayout
     private lateinit var statusLine: TextView
     private lateinit var shutter: View
     private lateinit var thumb: ImageView
-    private lateinit var modeButton: TextView
+    private lateinit var modeButton: ImageView
     private lateinit var editorPanel: View
     private lateinit var editorContent: LinearLayout
-    private lateinit var btnDelete: View
+    private lateinit var btnDelete: ImageView
 
     private var camera: Camera? = null
     private var imageCapture: ImageCapture? = null
@@ -157,6 +152,9 @@ class MainActivity : AppCompatActivity() {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Uri, Bitmap>?): Boolean = size > 120
     }
 
+    /** Pendant la retouche plein écran, les messages s'affichent dans sa propre ligne d'info. */
+    private var retouchInfo: ((String) -> Unit)? = null
+
     // Éditeur de profil : copie de travail + profil d'origine (null = nouveau profil)
     private var editing: Profile? = null
     private var editingTarget: Profile? = null
@@ -181,7 +179,7 @@ class MainActivity : AppCompatActivity() {
 
     private val requestCamera =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-            if (granted) startCamera() else toast("L'appli a besoin de la caméra.")
+            if (granted) startCamera() else toast(R.string.err_camera_needed)
         }
 
     private val requestMic =
@@ -191,7 +189,7 @@ class MainActivity : AppCompatActivity() {
             if (granted) {
                 if (arm) setArmed(true)
             } else {
-                toast("Micro refusé : la commande vocale ne peut pas fonctionner.")
+                toast(R.string.err_mic_denied)
             }
         }
 
@@ -212,7 +210,7 @@ class MainActivity : AppCompatActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         store = ProfileStore(this)
         settings = Settings(this)
-        skin = Skin(this, settings.look)
+        skin = Skin(this)
         seriesStore = SeriesStore(this)
         voice = VoiceTrigger(
             this,
@@ -230,12 +228,16 @@ class MainActivity : AppCompatActivity() {
         focusRing = findViewById(R.id.focusRing)
         flashView = findViewById(R.id.flash)
         zoomLabel = findViewById(R.id.zoomLabel)
+        infoBanner = findViewById(R.id.infoBanner)
         coverBanner = findViewById(R.id.coverBanner)
+        bannerIcon = findViewById(R.id.bannerIcon)
         bannerText = findViewById(R.id.bannerText)
         bannerAction = findViewById(R.id.coverSkip)
         rotateButton = findViewById(R.id.rotateButton)
+        coverButton = findViewById(R.id.coverButton)
         seriesButton = findViewById(R.id.seriesButton)
         expoButton = findViewById(R.id.expoButton)
+        settingsButton = findViewById(R.id.settingsButton)
         controls = findViewById(R.id.controls)
         profileRow = findViewById(R.id.profileRow)
         statusLine = findViewById(R.id.statusLine)
@@ -276,21 +278,18 @@ class MainActivity : AppCompatActivity() {
         modeButton.setOnClickListener {
             setArmed(false)
             settings.mode = settings.mode.next()
-            toast(if (isLocked(settings.mode)) "${settings.mode.label} (Pro)" else settings.mode.label)
+            val name = getString(settings.mode.title)
+            toast(if (isLocked(settings.mode)) getString(R.string.mode_pro, name) else name)
             updateStatus()
-            skin.onModeChange(modeButton)
         }
         modeButton.setOnLongClickListener {
             openSettings()
             true
         }
-        findViewById<View>(R.id.settingsButton).setOnClickListener { openSettings() }
+        coverButton.setOnClickListener { onCoverClick() }
+        settingsButton.setOnClickListener { openSettings() }
         seriesButton.setOnClickListener { openSeriesMenu() }
         expoButton.setOnClickListener { toggleExposure() }
-        expoButton.setOnLongClickListener {
-            openSettings()
-            true
-        }
         bannerAction.setOnClickListener { onBannerAction() }
         rotateButton.setOnClickListener { onRotateClick() }
 
@@ -336,7 +335,6 @@ class MainActivity : AppCompatActivity() {
         thumbExecutor.shutdown()
         analysisExecutor.shutdown()
         shutterSound.release()
-        skin.release()
         super.onDestroy()
     }
 
@@ -349,61 +347,45 @@ class MainActivity : AppCompatActivity() {
         return super.onKeyDown(keyCode, event)
     }
 
-    // ---------------------------------------------------------------- direction artistique
+    // ---------------------------------------------------------------- habillage
 
-    /** Applique la direction artistique choisie aux vues du layout (rien en « Actuelle »). */
+    /** Noir et or, icônes, bague d'objectif au-dessus des profils. */
     private fun applySkin() {
-        if (skin.classic) return
-        skin.start()
         root.setBackgroundColor(skin.bg)
         editorPanel.setBackgroundColor(skin.panel)
-        val settingsButton = findViewById<TextView>(R.id.settingsButton)
-        val cells = listOf(seriesButton, expoButton, settingsButton)
-        cells.forEach { skin.button(it) }
-        skin.band(topBar, cells)
-        skin.seriesLabel(seriesButton)
-        skin.button(modeButton)
+        skin.icon(coverButton)
+        skin.row(seriesButton)
+        skin.icon(expoButton)
+        skin.icon(settingsButton)
+        skin.icon(modeButton)
         skin.status(statusLine)
-        skin.shutter()?.let { shutter.background = it }
-        skin.juicy(shutter)
+        shutter.background = skin.shutter()
         skin.thumb(thumb)
-        (rotateButton as? TextView)?.let { skin.round(it) }
+        skin.icon(rotateButton, Skin.Kind.PRIMARY)
         skin.pill(zoomLabel)
-        skin.body(zoomLabel)
+        skin.body(zoomLabel, 13f)
+        skin.pill(infoBanner)
+        skin.body(infoBanner, 13.5f)
         skin.pill(coverBanner)
         skin.body(bannerText)
-        skin.button(bannerAction, Skin.Kind.PRIMARY)
-        cropOverlay.color = skin.overlayColor
-        skin.button(findViewById(R.id.btnCancel))
-        skin.button(findViewById(R.id.btnSave), Skin.Kind.PRIMARY)
-        (btnDelete as? TextView)?.let { skin.button(it, Skin.Kind.DANGER) }
-        when (skin.look) {
-            Look.PORTFOLIO -> {
-                // Les profils forment une bande de cellules collées.
-                profileScroll.setPadding(0, 0, 0, 0)
-                profileScroll.setBackgroundColor(skin.panel)
-                profileRow.setPadding(0, 0, 0, 0)
-                (profileScroll.layoutParams as? ViewGroup.MarginLayoutParams)?.let {
-                    it.topMargin = dp(10)
-                    profileScroll.layoutParams = it
-                }
-            }
-            Look.CINEMA -> {
-                // Bague d'objectif sous les profils : on la tourne pour changer de profil.
-                val ring = LensRingView(this, skin.accent, skin.ringFace)
-                ring.onPick = { i ->
-                    store.all().getOrNull(i)?.let { if (it.id != store.selectedId) selectProfile(it) }
-                }
-                (controls as? LinearLayout)?.addView(ring, 1, LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-                ).apply { topMargin = dp(6) })
-                lensRing = ring
-            }
-            else -> Unit
+        bannerIcon.imageTintList = android.content.res.ColorStateList.valueOf(skin.gold)
+        skin.icon(bannerAction)
+        cropOverlay.color = skin.gold
+        skin.icon(btnDelete, Skin.Kind.DANGER)
+        skin.icon(findViewById(R.id.btnCancel))
+        skin.icon(findViewById(R.id.btnSave), Skin.Kind.PRIMARY)
+
+        // Bague d'objectif au-dessus des profils : on la tourne pour changer de profil.
+        lensRing = LensRingView(this, skin.gold, skin.ringFace)
+        lensRing.onPick = { i ->
+            store.all().getOrNull(i)?.let { if (it.id != store.selectedId) selectProfile(it) }
         }
+        controls.addView(lensRing, 0, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+        ).apply { topMargin = dp(4) })
     }
 
-    /** Boîte de dialogue ouverte avec l'habillage du thème. */
+    /** Boîte de dialogue ouverte avec l'habillage de l'appli. */
     private fun AlertDialog.Builder.showSkinned(): AlertDialog = show().also { skin.dialog(it) }
 
     // ---------------------------------------------------------------- caméra
@@ -480,7 +462,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 applyWb(currentWb())
             } catch (e: Exception) {
-                toast("Caméra indisponible : ${e.message}")
+                toast(R.string.err_camera_detail, e.message.orEmpty())
             }
         }, ContextCompat.getMainExecutor(this))
     }
@@ -561,28 +543,27 @@ class MainActivity : AppCompatActivity() {
     private fun toggleExposure() {
         if (currentExposure() != null) {
             setExposure(null)
-            toast("Exposition automatique")
+            toast(R.string.info_expo_auto)
         } else {
             lockExposureNow(quiet = false)
         }
-        skin.onToggle(expoButton, currentExposure() != null)
     }
 
     /** Fige l'exposition actuelle ; renvoie false si la caméra n'a pas encore de mesure. */
     private fun lockExposureNow(quiet: Boolean): Boolean {
         if (camera == null) {
-            if (!quiet) toast("Caméra indisponible")
+            if (!quiet) toast(R.string.err_camera)
             return false
         }
         if (coverPending) {
-            if (!quiet) toast("Termine d'abord la pochette, elle reste en automatique")
+            if (!quiet) toast(R.string.info_expo_cover)
             return false
         }
         val lock = if (manualSensor) {
             val t = measuredTimeNs
             val iso = measuredIso
             if (t <= 0L || iso <= 0) {
-                if (!quiet) toast("Mesure pas encore prête, réessaie")
+                if (!quiet) toast(R.string.info_expo_wait)
                 return false
             }
             ExposureLock(t, iso, settings.expComp)
@@ -590,18 +571,20 @@ class MainActivity : AppCompatActivity() {
             ExposureLock(0L, 0, settings.expComp)
         }
         setExposure(lock)
-        if (!quiet) toast("Exposition bloquée${if (lock.manual) " : " + ExposureMath.describe(lock.timeNs, lock.iso) else ""}")
+        if (!quiet) {
+            toast(
+                if (lock.manual) getString(R.string.info_expo_locked_values, ExposureMath.describe(lock.timeNs, lock.iso))
+                else getString(R.string.info_expo_locked)
+            )
+        }
         return true
     }
 
     private fun refreshExpoButton() {
         val locked = currentExposure() != null
-        expoButton.text = if (locked) "Expo fixe" else "Expo auto"
-        if (skin.classic) {
-            expoButton.setTextColor(if (locked) 0xFFFFB74D.toInt() else Color.WHITE)
-        } else {
-            expoButton.isActivated = locked
-        }
+        expoButton.setImageResource(if (locked) R.drawable.ic_lock else R.drawable.ic_brightness_auto)
+        expoButton.isActivated = locked
+        expoButton.contentDescription = getString(if (locked) R.string.cd_exposure_locked else R.string.cd_exposure)
     }
 
     private fun currentWb(): Wb = if (coverPending) Wb.AUTO else currentProfile().wb
@@ -626,7 +609,7 @@ class MainActivity : AppCompatActivity() {
             override fun onLongPress(e: MotionEvent) {
                 focusPoint = null
                 camera?.cameraControl?.cancelFocusAndMetering()
-                toast("Mise au point automatique")
+                toast(R.string.info_autofocus)
             }
         })
         previewView.setOnTouchListener { v, event ->
@@ -667,7 +650,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showZoom(ratio: Float) {
-        zoomLabel.text = String.format(Locale.FRANCE, "%.1fx", ratio)
+        zoomLabel.text = String.format(Locale.getDefault(), "%.1f×", ratio)
         zoomLabel.animate().cancel()
         zoomLabel.alpha = 1f
         zoomLabel.animate().alpha(0f).setStartDelay(900).setDuration(300).start()
@@ -782,7 +765,7 @@ class MainActivity : AppCompatActivity() {
                 return
             }
             if (settings.mode == TriggerMode.SHARP && !hasAnalysis) {
-                toast("Détection d'image indisponible sur cet appareil")
+                toast(R.string.err_sharp_unavailable)
                 return
             }
             if (settings.mode == TriggerMode.VOICE &&
@@ -838,25 +821,44 @@ class MainActivity : AppCompatActivity() {
         }, ContextCompat.getMainExecutor(this))
     }
 
+    // Icônes affichées (pour ne les recréer que quand elles changent : l'état est rafraîchi 5 fois par seconde)
+    private var shownModeKey = ""
+    private var shownStatusIcon = 0
+
     private fun updateStatus() {
-        modeButton.text = modeLabel(settings.mode)
+        val locked = isLocked(settings.mode)
+        val modeKey = "${settings.mode}-$locked"
+        if (modeKey != shownModeKey) {
+            shownModeKey = modeKey
+            val icon = drawable(settings.mode.icon)
+            modeButton.setImageDrawable(if (locked) skin.withLock(icon, drawable(R.drawable.ic_lock)) else icon)
+            modeButton.contentDescription = getString(settings.mode.title)
+        }
         val remaining = ceil((nextShotAt - SystemClock.elapsedRealtime()).coerceAtLeast(0L) / 1000.0).toInt()
         val text: String? = when {
-            coverPending -> "Pochette : photo normale, sans recadrage"
-            retakeIndex != null -> "Reprise de la vue $retakeIndex : la prochaine photo la remplace"
+            coverPending || retakeIndex != null -> null // le bandeau le dit déjà
             settings.mode == TriggerMode.MANUAL -> null
-            isLocked(settings.mode) -> "$LOCK ${settings.mode.label} : fonction Pro. Touche le déclencheur pour la débloquer"
-            !armed -> "${settings.mode.label}. Appuie sur le déclencheur pour démarrer"
-            settings.mode == TriggerMode.INTERVAL -> "En cours : prochaine photo dans $remaining s"
-            settings.mode == TriggerMode.VOICE -> "À l'écoute : dis « top »"
+            locked -> getString(R.string.status_pro, getString(settings.mode.title))
+            !armed -> if (settings.mode == TriggerMode.INTERVAL) {
+                getString(R.string.status_interval_ready, settings.intervalSec)
+            } else {
+                getString(R.string.status_ready)
+            }
+            settings.mode == TriggerMode.INTERVAL -> getString(R.string.status_interval_next, remaining)
+            settings.mode == TriggerMode.VOICE -> getString(R.string.status_voice)
             else -> when (sharp.state) {
-                SharpDetector.State.WAIT_CHANGE -> "Photo prise. Passe à la vue suivante"
-                SharpDetector.State.WAIT_STABLE -> "En attente d'une image stable"
-                SharpDetector.State.SHOOTING -> "Mise au point et photo"
-                SharpDetector.State.IDLE -> "Arrêté"
+                SharpDetector.State.WAIT_CHANGE -> getString(R.string.status_sharp_next)
+                SharpDetector.State.WAIT_STABLE -> getString(R.string.status_sharp_hold)
+                SharpDetector.State.SHOOTING -> getString(R.string.status_sharp_shoot)
+                SharpDetector.State.IDLE -> getString(R.string.status_stopped)
             }
         }
         statusLine.text = text.orEmpty()
+        val iconRes = if (text == null) 0 else if (locked) R.drawable.ic_lock else settings.mode.icon
+        if (iconRes != shownStatusIcon) {
+            shownStatusIcon = iconRes
+            statusLine.setCompoundDrawablesRelative(if (iconRes == 0) null else smallIcon(iconRes), null, null, null)
+        }
         statusLine.visibility = if (text == null) View.GONE else View.VISIBLE
     }
 
@@ -886,12 +888,15 @@ class MainActivity : AppCompatActivity() {
             val chip = profileRow.getChildAt(i)
             chip.isSelected = chip.tag == p.id
         }
-        if (!skin.classic) {
-            lensRing?.moveTo(store.all().indexOfFirst { it.id == p.id }, animate = true)
-            profileRow.findViewWithTag<View>(p.id)?.let { chip ->
-                skin.onSelected(chip)
-                profileScroll.smoothScrollTo(max(0, chip.left - (profileScroll.width - chip.width) / 2), 0)
-            }
+        refreshChipIcons()
+        lensRing.moveTo(store.all().indexOfFirst { it.id == p.id }, animate = true)
+        profileRow.findViewWithTag<View>(p.id)?.let { chip ->
+            profileScroll.smoothScrollTo(max(0, chip.left - (profileScroll.width - chip.width) / 2), 0)
+        }
+        // Une fois : dire qu'on retouche le profil en le touchant à nouveau (crayon)
+        if (p.editable && !settings.editHintShown) {
+            settings.editHintShown = true
+            toast(R.string.hint_edit_profile)
         }
     }
 
@@ -901,31 +906,28 @@ class MainActivity : AppCompatActivity() {
             val chip = makeChip(p.name)
             chip.tag = p.id
             chip.isSelected = p.id == store.selectedId
-            chip.setOnClickListener { selectProfile(p) }
-            chip.setOnLongClickListener {
-                if (p.builtIn) {
-                    // Un profil fixe ne se modifie pas : on en fait une copie perso.
-                    if (canAddCustom()) {
-                        openEditor(p.copyAs(store.newId(), "${p.name} perso", false), null)
-                    } else {
-                        showProDialog()
-                    }
-                } else {
+            // Profil perso déjà choisi : un nouvel appui (sur le crayon) l'ouvre.
+            chip.setOnClickListener {
+                if (p.editable && p.id == store.selectedId) openEditor(p.copyAs(), p) else selectProfile(p)
+            }
+            if (p.editable) {
+                chip.setOnLongClickListener {
                     openEditor(p.copyAs(), p)
+                    true
                 }
-                true
             }
             profileRow.addView(chip)
         }
-        lensRing?.let { ring ->
-            ring.count = store.all().size
-            ring.moveTo(max(0, store.all().indexOfFirst { it.id == store.selectedId }), animate = false)
-        }
-        val plus = makeChip(if (canAddCustom()) "+" else "+ $LOCK")
+        refreshChipIcons()
+        lensRing.count = store.all().size
+        lensRing.moveTo(max(0, store.all().indexOfFirst { it.id == store.selectedId }), animate = false)
+        val plus = makeChip("+")
+        plus.contentDescription = getString(R.string.cd_new_profile)
+        if (!canAddCustom()) plus.setCompoundDrawablesRelative(null, null, smallIcon(R.drawable.ic_lock, 14), null)
         plus.setOnClickListener {
             if (canAddCustom()) {
                 val src = store.selected()
-                openEditor(src.copyAs(store.newId(), "Perso ${store.customs.size + 1}", false), null)
+                openEditor(src.copyAs(store.newId(), getString(R.string.profile_new_name, store.customs.size + 1), false), null)
             } else {
                 showProDialog()
             }
@@ -933,20 +935,28 @@ class MainActivity : AppCompatActivity() {
         profileRow.addView(plus)
     }
 
+    /** Crayon sur le profil choisi quand il est modifiable (Normal et Inversé ne le sont pas). */
+    private fun refreshChipIcons() {
+        for (i in 0 until profileRow.childCount) {
+            val chip = profileRow.getChildAt(i) as? TextView ?: continue
+            val p = (chip.tag as? String)?.let { store.find(it) } ?: continue
+            val pencil = if (p.editable && p.id == store.selectedId) smallIcon(R.drawable.ic_edit, 14) else null
+            chip.setCompoundDrawablesRelative(null, null, pencil, null)
+        }
+    }
+
     private fun makeChip(label: String): TextView = TextView(this).apply {
         text = label
-        textSize = 14f
-        setTextColor(this@MainActivity.getColorStateList(R.color.chip_text))
-        setBackgroundResource(R.drawable.chip_bg)
-        setPadding(dp(16), dp(9), dp(16), dp(9))
+        gravity = Gravity.CENTER
         isClickable = true
         isFocusable = true
         layoutParams = LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT,
             ViewGroup.LayoutParams.WRAP_CONTENT,
-        ).apply { marginEnd = dp(8) }
+        )
         skin.chip(this)
     }
+
 
     // ---------------------------------------------------------------- éditeur de profil
 
@@ -970,7 +980,7 @@ class MainActivity : AppCompatActivity() {
         getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(root.windowToken, 0)
         var selectId: String? = null
         if (save) {
-            if (w.name.isBlank()) w.name = "Sans nom"
+            if (w.name.isBlank()) w.name = getString(R.string.profile_unnamed)
             val target = editingTarget
             if (target == null) {
                 if (!canAddCustom()) {
@@ -1002,14 +1012,14 @@ class MainActivity : AppCompatActivity() {
     private fun confirmDelete() {
         val target = editingTarget ?: return
         AlertDialog.Builder(this)
-            .setMessage("Supprimer le profil « ${target.name} » ?")
-            .setPositiveButton("Supprimer") { _, _ ->
+            .setMessage(getString(R.string.confirm_delete_profile, target.name))
+            .setPositiveButton(R.string.action_delete) { _, _ ->
                 store.customs.remove(target)
                 store.saveProfiles()
                 if (store.selectedId == target.id) store.select(Presets.DEFAULT_ID)
                 closeEditor(save = false)
             }
-            .setNegativeButton("Annuler", null)
+            .setNegativeButton(R.string.action_cancel, null)
             .showSkinned()
     }
 
@@ -1021,7 +1031,7 @@ class MainActivity : AppCompatActivity() {
         editorContent.removeAllViews()
         editorRefreshers.clear()
 
-        // Nom + inversion
+        // Nom, inversion, balance des blancs
         val top = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -1029,12 +1039,10 @@ class MainActivity : AppCompatActivity() {
         val name = EditText(this).apply {
             skin.edit(this)
             setText(w.name)
-            hint = "Nom du profil"
+            hint = getString(R.string.hint_profile_name)
             setSingleLine(true)
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
             imeOptions = EditorInfo.IME_ACTION_DONE
-            setTextColor(Color.WHITE)
-            setHintTextColor(0x88FFFFFF.toInt())
             addTextChangedListener(object : TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
@@ -1044,66 +1052,68 @@ class MainActivity : AppCompatActivity() {
             })
         }
         top.addView(name, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        val invert = SwitchCompat(this).apply {
-                skin.compound(this)
-            text = "Inverser"
-            setTextColor(Color.WHITE)
-            isChecked = w.invert
-            setOnCheckedChangeListener { _, checked ->
-                w.invert = checked
-                live()
-            }
+        val invert = iconButton(R.drawable.ic_invert_colors, R.string.cd_invert) {}
+        invert.isActivated = w.invert
+        invert.setOnClickListener {
+            w.invert = !w.invert
+            invert.isActivated = w.invert
+            live()
         }
-        top.addView(invert)
-        editorRefreshers += { invert.isChecked = w.invert }
+        editorRefreshers += { invert.isActivated = w.invert }
+        top.addView(invert, square(48, start = 8))
+        val wb = iconButton(w.wb.icon, R.string.cd_wb) {}
+        wb.setOnClickListener {
+            w.wb = w.wb.next()
+            wb.setImageResource(w.wb.icon)
+            applyWb(w.wb)
+            toast(w.wb.title)
+        }
+        top.addView(wb, square(48, start = 6))
         editorContent.addView(top)
 
-        // Balance des blancs (caméra)
-        val wbButton = smallButton("Balance des blancs : ${w.wb.label}") {}
-        wbButton.setOnClickListener {
-            w.wb = w.wb.next()
-            wbButton.text = "Balance des blancs : ${w.wb.label}"
-            applyWb(w.wb)
-        }
-        editorContent.addView(wbButton, fullWidth(top = 10))
-
-        // Curseurs (toucher le titre d'un curseur le remet à sa valeur par défaut)
+        // Curseurs : icône (touchée = valeur par défaut), barre, valeur
         val c = editorContent
-        editorRefreshers += makeSlider(c, "Exposition", -2f, 2f, 400, 0f, { w.exposure }, { w.exposure = it },
-            { String.format(Locale.FRANCE, "%+.1f IL", it) }) { live() }
-        editorRefreshers += makeSlider(c, "Contraste", 0.5f, 2f, 300, 1f, { w.contrast }, { w.contrast = it },
-            { fmt2(it) }) { live() }
-        editorRefreshers += makeSlider(c, "Saturation", 0f, 2f, 400, 1f, { w.saturation }, { w.saturation = it },
-            { fmt2(it) }) { live() }
-        editorRefreshers += makeSlider(c, "Rouge", 0.5f, 1.5f, 200, 1f, { w.red }, { w.red = it },
-            { fmt2(it) }) { live() }
-        editorRefreshers += makeSlider(c, "Vert", 0.5f, 1.5f, 200, 1f, { w.green }, { w.green = it },
-            { fmt2(it) }) { live() }
-        editorRefreshers += makeSlider(c, "Bleu", 0.5f, 1.5f, 200, 1f, { w.blue }, { w.blue = it },
-            { fmt2(it) }) { live() }
+        editorRefreshers += iconSlider(c, drawable(R.drawable.ic_exposure), R.string.cd_exposure_value, -2f, 2f, 400, 0f,
+            { w.exposure }, { w.exposure = it }, { String.format(Locale.US, "%+.1f", it) }) { live() }
+        editorRefreshers += iconSlider(c, drawable(R.drawable.ic_contrast), R.string.cd_contrast, 0.5f, 2f, 300, 1f,
+            { w.contrast }, { w.contrast = it }, { fmt2(it) }) { live() }
+        editorRefreshers += iconSlider(c, drawable(R.drawable.ic_water_drop), R.string.cd_saturation, 0f, 2f, 400, 1f,
+            { w.saturation }, { w.saturation = it }, { fmt2(it) }) { live() }
+        editorRefreshers += iconSlider(c, dot(0xFFE53935.toInt()), R.string.cd_red, 0.5f, 1.5f, 200, 1f,
+            { w.red }, { w.red = it }, { fmt2(it) }, tint = false) { live() }
+        editorRefreshers += iconSlider(c, dot(0xFF43A047.toInt()), R.string.cd_green, 0.5f, 1.5f, 200, 1f,
+            { w.green }, { w.green = it }, { fmt2(it) }, tint = false) { live() }
+        editorRefreshers += iconSlider(c, dot(0xFF1E88E5.toInt()), R.string.cd_blue, 0.5f, 1.5f, 200, 1f,
+            { w.blue }, { w.blue = it }, { fmt2(it) }, tint = false) { live() }
 
-        // Outils de calibration
+        // Calibration : pipette sur le support, niveaux auto, remise à zéro
         val tools = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        tools.addView(smallButton("Pipette support") { pickBase() }, weighted())
-        tools.addView(smallButton("Auto") { autoLevels() }, weighted(start = 8))
-        tools.addView(smallButton("Réinit.") {
+        tools.addView(iconButton(R.drawable.ic_colorize, R.string.cd_pipette) { pickBase() }, weightedH(48))
+        tools.addView(smallButton(getString(R.string.action_auto)) { autoLevels() }, weightedH(48, start = 8))
+        tools.addView(iconButton(R.drawable.ic_restart_alt, R.string.cd_reset) {
             w.resetAdjustments()
             editorRefreshers.forEach { it() }
             live()
-        }, weighted(start = 8))
+        }, weightedH(48, start = 8))
         editorContent.addView(tools, fullWidth(top = 14))
-
-        editorContent.addView(helpText(
-            "Pipette : place le petit carré central sur le bord non exposé du film (entre deux vues), " +
-                "puis appuie. Auto : cadre une vue du négatif et appuie pour caler les niveaux de chaque couleur. " +
-                "Toucher le nom d'un curseur le remet à zéro."
-        ), fullWidth(top = 10))
+        editorContent.addView(helpText(getString(R.string.help_editor)), fullWidth(top = 10))
     }
 
-    /** Curseur avec titre ; renvoie la fonction qui le resynchronise avec la valeur. */
-    private fun makeSlider(
+    /** Petit disque de couleur (curseurs rouge, vert, bleu). */
+    private fun dot(color: Int): Drawable = GradientDrawable().apply {
+        shape = GradientDrawable.OVAL
+        setColor(color)
+        setSize(dp(14), dp(14))
+    }
+
+    /**
+     * Curseur sur une ligne : icône (la toucher remet la valeur par défaut), barre, valeur.
+     * Renvoie la fonction qui le resynchronise avec la valeur.
+     */
+    private fun iconSlider(
         parent: LinearLayout,
-        label: String,
+        icon: Drawable,
+        description: Int,
         from: Float,
         to: Float,
         steps: Int,
@@ -1111,30 +1121,42 @@ class MainActivity : AppCompatActivity() {
         get: () -> Float,
         set: (Float) -> Unit,
         format: (Float) -> String,
+        tint: Boolean = true,
         onChange: () -> Unit,
     ): () -> Unit {
-        val title = TextView(this).apply {
-            setTextColor(Color.WHITE)
-            textSize = 13f
-            setPadding(0, dp(10), 0, 0)
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(6), 0, 0)
+        }
+        val img = ImageView(this).apply {
+            setImageDrawable(icon)
+            scaleType = ImageView.ScaleType.CENTER
+            contentDescription = getString(description)
+            if (tint) imageTintList = android.content.res.ColorStateList.valueOf(skin.text)
         }
         val bar = SeekBar(this).apply { max = steps }
-        skin.sliderTitle(title)
         skin.slider(bar)
+        val value = TextView(this).apply {
+            gravity = Gravity.END
+            skin.value(this)
+        }
+        row.addView(img, LinearLayout.LayoutParams(dp(32), dp(36)))
+        row.addView(bar, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(value, LinearLayout.LayoutParams(dp(56), ViewGroup.LayoutParams.WRAP_CONTENT))
 
         fun toProgress(v: Float) = (((v - from) / (to - from)) * steps).roundToInt().coerceIn(0, steps)
         fun fromProgress(p: Int) = from + (to - from) * p / steps
         fun refresh() {
-            title.text = "$label   ${format(get())}"
+            value.text = format(get())
             bar.progress = toProgress(get())
         }
 
         bar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar, progress: Int, fromUser: Boolean) {
                 if (!fromUser) return
-                skin.sliderMoved(seekBar, progress)
                 set(fromProgress(progress))
-                title.text = "$label   ${format(get())}"
+                value.text = format(get())
                 onChange()
             }
 
@@ -1142,22 +1164,21 @@ class MainActivity : AppCompatActivity() {
             override fun onStopTrackingTouch(seekBar: SeekBar) {}
         })
         if (default != null) {
-            title.setOnClickListener {
+            img.setOnClickListener {
                 set(default)
                 refresh()
                 onChange()
             }
         }
         refresh()
-        parent.addView(title)
-        parent.addView(bar, fullWidth())
+        parent.addView(row, fullWidth())
         return { refresh() }
     }
 
     /** Lit la couleur moyenne sous le carré central (image brute, avant filtre) = couleur du support du film. */
     private fun pickBase() {
         val w = editing ?: return
-        val bmp = previewView.bitmap ?: return toast("Aperçu indisponible")
+        val bmp = previewView.bitmap ?: return toast(R.string.err_preview)
         val half = max(2, (min(bmp.width, bmp.height) * RETICLE_FRACTION / 2f).roundToInt())
         val size = half * 2
         val px = IntArray(size * size)
@@ -1174,7 +1195,7 @@ class MainActivity : AppCompatActivity() {
             b += Color.blue(c)
             n++
         }
-        if (n == 0) return toast("Aperçu indisponible")
+        if (n == 0) return toast(R.string.err_preview)
         w.base = floatArrayOf(
             (r / n / 255.0).toFloat().coerceIn(0.05f, 1f),
             (g / n / 255.0).toFloat().coerceIn(0.05f, 1f),
@@ -1187,16 +1208,13 @@ class MainActivity : AppCompatActivity() {
         live()
         // La mesure du support n'est juste qu'à cette exposition : on la fige.
         val locked = currentExposure() != null || lockExposureNow(quiet = true)
-        toast(
-            if (locked) "Support calibré, exposition bloquée. Cadre maintenant une vue et appuie sur Auto."
-            else "Support calibré. Cadre maintenant une vue et appuie sur Auto."
-        )
+        toast(if (locked) R.string.info_base_locked else R.string.info_base)
     }
 
     /** Étire chaque canal entre ses valeurs mini et maxi (0,2 % / 99,8 %) sur l'image visible. */
     private fun autoLevels() {
         val w = editing ?: return
-        val bmp = previewView.bitmap ?: return toast("Aperçu indisponible")
+        val bmp = previewView.bitmap ?: return toast(R.string.err_preview)
         val bw = bmp.width
         val bh = bmp.height
         // On ignore 10 % sur chaque bord (cache, lumière parasite autour du négatif).
@@ -1229,7 +1247,7 @@ class MainActivity : AppCompatActivity() {
             }
             y += step
         }
-        if (n < 500) return toast("Pas assez d'image exploitable. Cadre une vue du négatif.")
+        if (n < 500) return toast(R.string.err_auto_not_enough)
 
         val lo = FloatArray(3)
         val hi = FloatArray(3)
@@ -1237,12 +1255,12 @@ class MainActivity : AppCompatActivity() {
             val sorted = vals[k].copyOf(n).also { it.sort() }
             lo[k] = sorted[(n * 0.002f).toInt()]
             hi[k] = sorted[min(n - 1, (n * 0.998f).toInt())]
-            if (hi[k] - lo[k] < 0.05f) return toast("Image trop uniforme pour l'auto.")
+            if (hi[k] - lo[k] < 0.05f) return toast(R.string.err_auto_flat)
         }
         w.lo = lo
         w.hi = hi
         live()
-        toast("Niveaux calés")
+        toast(R.string.info_levels)
     }
 
     private fun sizeReticle() {
@@ -1264,183 +1282,135 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(4), dp(20), dp(12))
         }
-        lateinit var dialog: AlertDialog
 
-        // Directions artistiques à l'essai : choisir l'une d'elles redessine l'écran.
-        box.addView(sectionTitle("Direction artistique"))
-        val lookGroup = RadioGroup(this)
-        for (l in Look.entries) {
-            val label = SpannableStringBuilder(l.title).append("\n")
-            val start = label.length
-            label.append(l.hint)
-            label.setSpan(RelativeSizeSpan(0.82f), start, label.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            label.setSpan(ForegroundColorSpan(0x99FFFFFF.toInt()), start, label.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            lookGroup.addView(RadioButton(this).apply {
-                skin.compound(this)
-                id = View.generateViewId()
-                tag = l
-                text = label
-                isChecked = settings.look == l
-                setPadding(paddingLeft, dp(6), paddingRight, dp(6))
-            })
-        }
-        lookGroup.setOnCheckedChangeListener { group, checkedId ->
-            val chosen = group.findViewById<View>(checkedId)?.tag as? Look ?: return@setOnCheckedChangeListener
-            if (chosen == settings.look) return@setOnCheckedChangeListener
-            settings.look = chosen
-            dialog.dismiss()
-            handler.post { recreate() }
-        }
-        box.addView(lookGroup)
-
-        box.addView(sectionTitle("Déclenchement"))
-        val group = RadioGroup(this)
+        // Déclenchement : une icône par mode, et le seul réglage utile du mode choisi
         val modes = TriggerMode.entries
-        val radios = modes.map { mode ->
-            RadioButton(this).apply {
-                skin.compound(this)
-                id = View.generateViewId()
-                text = if (isLocked(mode)) "$LOCK ${mode.label}" else mode.label
-                isChecked = settings.mode == mode
-            }
+        val modeRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val modeButtons = modes.mapIndexed { i, mode ->
+            iconButton(mode.icon, mode.title) {}.also { modeRow.addView(it, weightedH(52, start = if (i == 0) 0 else 6)) }
         }
-        radios.forEach { group.addView(it) }
-        box.addView(group)
-
-        val modeOptions = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        box.addView(modeRow, fullWidth(top = 8))
+        val modeName = TextView(this).apply {
+            gravity = Gravity.CENTER
+            skin.status(this)
+            setPadding(0, dp(8), 0, 0)
+        }
+        box.addView(modeName, fullWidth())
         val intervalBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        makeSlider(intervalBox, "Intervalle", 1f, 30f, 29, null,
+        iconSlider(intervalBox, drawable(R.drawable.ic_timer), R.string.cd_interval, 1f, 30f, 29, null,
             { settings.intervalSec.toFloat() }, { settings.intervalSec = it.roundToInt() },
             { "${it.roundToInt()} s" }) {}
         val sharpBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        makeSlider(sharpBox, "Immobilité avant la photo", 0.3f, 3f, 27, null,
+        iconSlider(sharpBox, drawable(R.drawable.ic_hourglass_empty), R.string.cd_stable, 0.3f, 3f, 27, null,
             { settings.stableMs / 1000f }, { settings.stableMs = (it * 1000).roundToInt() },
-            { String.format(Locale.FRANCE, "%.1f s", it) }) {}
-        sharpBox.addView(helpText(
-            "Après chaque photo, l'appli attend que l'image change (vue suivante), " +
-                "qu'elle reste immobile, fait la mise au point puis déclenche."
-        ))
-        val voiceBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        voiceBox.addView(helpText(
-            "Le micro écoute en continu pendant que le mode est lancé. " +
-                "Dis « top » clairement pour chaque photo."
-        ))
-        modeOptions.addView(intervalBox)
-        modeOptions.addView(sharpBox)
-        modeOptions.addView(voiceBox)
-        box.addView(modeOptions)
+            { String.format(Locale.US, "%.1f s", it) }) {}
+        box.addView(intervalBox, fullWidth())
+        box.addView(sharpBox, fullWidth())
 
-        fun showModeOptions() {
+        fun refreshModes() {
+            modeButtons.forEachIndexed { i, b ->
+                val m = modes[i]
+                b.isSelected = settings.mode == m
+                b.setImageDrawable(if (isLocked(m)) skin.withLock(drawable(m.icon), drawable(R.drawable.ic_lock)) else drawable(m.icon))
+            }
+            val name = getString(settings.mode.title)
+            modeName.text = when {
+                isLocked(settings.mode) -> getString(R.string.mode_pro, name)
+                settings.mode == TriggerMode.VOICE -> getString(R.string.mode_voice_hint, name)
+                else -> name
+            }
             intervalBox.visibility = if (settings.mode == TriggerMode.INTERVAL) View.VISIBLE else View.GONE
             sharpBox.visibility = if (settings.mode == TriggerMode.SHARP) View.VISIBLE else View.GONE
-            voiceBox.visibility = if (settings.mode == TriggerMode.VOICE) View.VISIBLE else View.GONE
         }
-        group.setOnCheckedChangeListener { _, checkedId ->
-            val i = radios.indexOfFirst { it.id == checkedId }
-            if (i >= 0) settings.mode = modes[i]
-            showModeOptions()
+        modeButtons.forEachIndexed { i, b ->
+            b.setOnClickListener {
+                settings.mode = modes[i]
+                refreshModes()
+            }
         }
-        showModeOptions()
-        box.addView(helpText(
-            "En mode automatique, le déclencheur démarre et arrête. " +
-                "Les boutons de volume prennent toujours une photo à la main."
-        ), fullWidth(top = 6))
+        refreshModes()
 
-        box.addView(sectionTitle("Négatif Pro"))
+        box.addView(divider())
+
+        // Recadrage automatique + marge
+        val marginBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        box.addView(settingRow(R.drawable.ic_crop, R.string.set_autocrop, settings.autoCrop) { on ->
+            settings.autoCrop = on
+            marginBox.visibility = if (on) View.VISIBLE else View.GONE
+        })
+        iconSlider(marginBox, drawable(R.drawable.ic_crop_free), R.string.cd_margin, -5f, 10f, 30, 0f,
+            { settings.cropMarginPct }, { settings.cropMarginPct = it },
+            { String.format(Locale.US, "%+.1f %%", it) }) {}
+        marginBox.visibility = if (settings.autoCrop) View.VISIBLE else View.GONE
+        box.addView(marginBox, fullWidth())
+
+        // Garder le négatif (sert aux retouches)
+        box.addView(settingRow(R.drawable.ic_invert_colors, R.string.set_keep_negative, settings.saveNegative) { on ->
+            settings.saveNegative = on
+        })
+
+        // Exposition bloquée + correction
+        lateinit var expoSwitch: SwitchCompat
+        val expoRow = settingRow(R.drawable.ic_lock, R.string.set_lock_exposure, currentExposure() != null) { on ->
+            if (on == (currentExposure() != null)) return@settingRow
+            if (on) {
+                if (!lockExposureNow(quiet = true)) expoSwitch.isChecked = false
+            } else {
+                setExposure(null)
+            }
+        }
+        expoSwitch = expoRow.getChildAt(expoRow.childCount - 1) as SwitchCompat
+        box.addView(expoRow)
+        iconSlider(box, drawable(R.drawable.ic_exposure), R.string.cd_exposure_value, -2f, 2f, 12, 0f,
+            { settings.expComp / 3f }, { settings.expComp = (it * 3).roundToInt() },
+            { String.format(Locale.US, "%+.1f", it) }) { applyCameraOptions() }
+
+        box.addView(divider())
+
+        // Pro
         if (pro.isPro) {
-            box.addView(helpText("Pro activé : déclenchements automatiques, profils perso illimités et outils de série. Merci !"))
+            box.addView(TextView(this).apply {
+                text = getString(R.string.pro_active)
+                skin.status(this)
+                setCompoundDrawablesRelative(smallIcon(R.drawable.ic_workspace_premium), null, null, null)
+                setPadding(0, dp(10), 0, dp(4))
+            }, fullWidth())
         } else {
-            box.addView(helpText(
-                "Gratuit : déclencheur manuel, $FREE_PROFILES profils perso, retouche et partage. " +
-                    "Pro (achat unique) : minuteur, image nette, voix, profils perso illimités, " +
-                    "planche contact, couleurs calées sur la pellicule et import de négatifs."
-            ))
-            box.addView(smallButton("$LOCK Débloquer Pro${pro.price?.let { " ($it)" }.orEmpty()}") {
-                showProDialog()
-            }, fullWidth(top = 6))
+            box.addView(smallButton(
+                pro.price?.let { getString(R.string.pro_buy_price, it) } ?: getString(R.string.pro_buy),
+                Skin.Kind.PRIMARY,
+            ) { showProDialog() }.apply {
+                setCompoundDrawablesRelative(smallIcon(R.drawable.ic_workspace_premium, 18), null, null, null)
+                compoundDrawableTintList = android.content.res.ColorStateList.valueOf(skin.onGold)
+                compoundDrawablePadding = dp(8)
+            }, fullWidth(top = 8))
         }
         if (pro.isDebugBuild) {
             box.addView(SwitchCompat(this).apply {
                 skin.compound(this)
-                text = "Simuler la version gratuite (build de test : l'achat réel décide)"
+                text = getString(R.string.set_simulate_free)
                 isChecked = pro.simulateFree
                 setOnCheckedChangeListener { _, checked ->
                     pro.simulateFree = checked
-                    radios.forEachIndexed { i, r ->
-                        r.text = if (isLocked(modes[i])) "$LOCK ${modes[i].label}" else modes[i].label
-                    }
+                    refreshModes()
                 }
-            }, fullWidth(top = 4))
+            }, fullWidth(top = 6))
         }
 
-        box.addView(sectionTitle("Enregistrement"))
-        box.addView(SwitchCompat(this).apply {
-                skin.compound(this)
-            text = "Enregistrer aussi le négatif (sinon positif seul)"
-            isChecked = settings.saveNegative
-            setOnCheckedChangeListener { _, checked -> settings.saveNegative = checked }
-        }, fullWidth(top = 4))
-        box.addView(helpText(
-            "Le négatif est gardé en entier, sans recadrage : il permet de refaire le cadrage, " +
-                "le redressement et les couleurs après coup."
-        ))
+        // Conseils de prise de vue (en anglais)
+        box.addView(TextView(this).apply {
+            text = getString(R.string.tips)
+            skin.help(this)
+            setCompoundDrawablesRelative(smallIcon(R.drawable.ic_lightbulb), null, null, null)
+            compoundDrawableTintList = android.content.res.ColorStateList.valueOf(skin.gold)
+            compoundDrawablePadding = dp(10)
+            setPadding(0, dp(14), 0, 0)
+        }, fullWidth())
 
-        box.addView(sectionTitle("Recadrage automatique"))
-        val marginBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        box.addView(SwitchCompat(this).apply {
-                skin.compound(this)
-            text = "Recadrer sur la vue"
-            isChecked = settings.autoCrop
-            setOnCheckedChangeListener { _, checked ->
-                settings.autoCrop = checked
-                marginBox.visibility = if (checked) View.VISIBLE else View.GONE
-            }
-        }, fullWidth(top = 4))
-        makeSlider(marginBox, "Marge", -5f, 10f, 30, 0f,
-            { settings.cropMarginPct }, { settings.cropMarginPct = it },
-            { String.format(Locale.FRANCE, "%+.1f %%", it) }) {}
-        marginBox.addView(helpText(
-            "Le cadre en pointillés sur l'aperçu montre le recadrage prévu. " +
-                "Marge négative = rogne plus, positive = garde un peu de bord."
-        ))
-        marginBox.visibility = if (settings.autoCrop) View.VISIBLE else View.GONE
-        box.addView(marginBox)
-
-        box.addView(sectionTitle("Exposition"))
-        val expoSwitch = SwitchCompat(this).apply {
-                skin.compound(this)
-            text = "Bloquer l'exposition"
-            isChecked = currentExposure() != null
-            setOnCheckedChangeListener { view, checked ->
-                if (checked == (currentExposure() != null)) return@setOnCheckedChangeListener
-                if (checked) {
-                    if (!lockExposureNow(quiet = false)) view.isChecked = false
-                } else {
-                    setExposure(null)
-                }
-            }
-        }
-        box.addView(expoSwitch, fullWidth(top = 4))
-        makeSlider(box, "Correction", -2f, 2f, 12, 0f,
-            { settings.expComp / 3f }, { settings.expComp = (it * 3).roundToInt() },
-            { String.format(Locale.FRANCE, "%+.1f IL", it) }) { applyCameraOptions() }
-        box.addView(helpText(
-            "Bloquée, la luminosité ne bouge plus d'une vue à l'autre : les couleurs restent les mêmes " +
-                "sur toute la pellicule. Elle se bloque toute seule quand tu mesures le support à la pipette, " +
-                "chaque série garde la sienne, et la pochette reste en automatique. " +
-                "Correction : éclaircit ou assombrit la prise de vue elle-même (moins de bruit qu'en retouche)."
-        ))
-
-        box.addView(sectionTitle("Tips"))
-        box.addView(helpText(
-            "Use a high-CRI light (95+), keep the film flat in a holder, and blow the dust off " +
-                "each strip before shooting."
-        ))
-
-        dialog = AlertDialog.Builder(this)
-            .setTitle("Réglages")
+        AlertDialog.Builder(this)
+            .setTitle(R.string.settings_title)
             .setView(ScrollView(this).apply { addView(box) })
-            .setPositiveButton("OK", null)
+            .setPositiveButton(android.R.string.ok, null)
             .setOnDismissListener {
                 refreshCropPreview()
                 refreshExpoButton()
@@ -1449,12 +1419,41 @@ class MainActivity : AppCompatActivity() {
             .showSkinned()
     }
 
+    /** Ligne de réglage : icône or, libellé court, interrupteur. */
+    private fun settingRow(icon: Int, label: Int, checked: Boolean, onChange: (Boolean) -> Unit): LinearLayout {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(10), 0, 0)
+        }
+        row.addView(ImageView(this).apply {
+            setImageResource(icon)
+            imageTintList = android.content.res.ColorStateList.valueOf(skin.gold)
+            scaleType = ImageView.ScaleType.CENTER
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }, LinearLayout.LayoutParams(dp(32), dp(36)))
+        val sw = SwitchCompat(this).apply {
+            skin.compound(this)
+            text = getString(label)
+            isChecked = checked
+            setOnCheckedChangeListener { _, on -> onChange(on) }
+        }
+        row.addView(sw, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(6) })
+        return row
+    }
+
+    private fun divider(): View = View(this).apply {
+        setBackgroundColor(0x1FFFFFFF)
+        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1).apply {
+            topMargin = dp(14)
+            bottomMargin = dp(4)
+        }
+    }
+
     // ---------------------------------------------------------------- version Pro
 
     /** Minuteur, image nette et voix sont réservés à Pro. */
     private fun isLocked(mode: TriggerMode): Boolean = mode != TriggerMode.MANUAL && !pro.isPro
-
-    private fun modeLabel(mode: TriggerMode): String = if (isLocked(mode)) "${mode.short} $LOCK" else mode.short
 
     private fun canAddCustom(): Boolean = pro.isPro || store.customs.size < FREE_PROFILES
 
@@ -1468,29 +1467,60 @@ class MainActivity : AppCompatActivity() {
     private fun showProDialog() {
         val price = pro.price
         AlertDialog.Builder(this)
-            .setTitle("Négatif Pro")
-            .setMessage(
-                "Débloque les déclenchements automatiques (minuteur, nouvelle image nette, voix), " +
-                    "les profils perso illimités, la planche contact, les couleurs calées sur la pellicule " +
-                    "et l'import de négatifs.\n\n" +
-                    "Achat unique, sans abonnement. Tout le reste de l'appli reste gratuit."
-            )
-            .setPositiveButton(if (price != null) "Débloquer ($price)" else "Débloquer") { _, _ ->
-                if (!pro.buy()) toast("L'achat est possible quand l'appli est installée depuis Google Play.")
+            .setTitle(R.string.pro_title)
+            .setMessage(R.string.pro_message)
+            .setPositiveButton(if (price != null) getString(R.string.pro_buy_price, price) else getString(R.string.pro_buy)) { _, _ ->
+                if (!pro.buy()) toast(R.string.err_pro_store)
             }
-            .setNegativeButton("Plus tard", null)
+            .setNegativeButton(R.string.action_later, null)
             .showSkinned()
     }
+
 
     // ---------------------------------------------------------------- séries
 
     private fun refreshSeriesButton() {
         val s = seriesStore.current()
         seriesButton.text = if (s == null) {
-            "Série : aucune (touche pour en créer une)"
+            getString(R.string.series_none)
         } else {
-            val vues = if (s.count > 1) "vues" else "vue"
-            "Série : ${s.name}   ${s.count} $vues${if (s.hasCover) " + pochette" else ""}"
+            skin.nameAndCount(s.name, s.count.toString(), gold = true)
+        }
+        refreshCoverButton()
+    }
+
+    /** Pochette de la série en cours (miniature), ou icône pour la photographier. */
+    private fun refreshCoverButton() {
+        val s = seriesStore.current()
+        coverButton.alpha = if (s == null) 0.4f else 1f
+        fun showIcon() {
+            coverButton.scaleType = ImageView.ScaleType.CENTER
+            coverButton.imageTintList = skin.states(skin.text)
+            coverButton.setImageResource(R.drawable.ic_add_photo_alternate)
+        }
+        if (s == null || !s.hasCover) return showIcon()
+        val id = s.id
+        val name = "${s.folder}_pochette.jpg"
+        val path = s.relativePath
+        fun show(bmp: Bitmap?) {
+            if (isDestroyed || seriesStore.current()?.id != id) return
+            if (bmp == null) return showIcon()
+            coverButton.imageTintList = null
+            coverButton.scaleType = ImageView.ScaleType.CENTER_CROP
+            coverButton.setImageBitmap(bmp)
+        }
+        thumbExecutor.execute {
+            val uri = runCatching { Media.find(this, path, name) }.getOrNull()
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                if (uri == null) return@runOnUiThread show(null)
+                // Miniature refaite par l'appli (thread principal), sinon celle de la galerie
+                freshThumbs[uri]?.let { return@runOnUiThread show(it) }
+                thumbExecutor.execute {
+                    val b = runCatching { contentResolver.loadThumbnail(uri, Size(160, 160), null) }.getOrNull()
+                    runOnUiThread { show(b) }
+                }
+            }
         }
     }
 
@@ -1518,58 +1548,80 @@ class MainActivity : AppCompatActivity() {
         } else {
             settings.mirror = on
         }
-        toast(if (on) "Miroir activé pour les prochaines vues" else "Miroir désactivé")
+        toast(if (on) R.string.info_mirror_on else R.string.info_mirror_off)
     }
 
     private fun openSeriesMenu() {
         setArmed(false)
         val list = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(4), dp(20), dp(8))
+            setPadding(dp(16), dp(4), dp(16), dp(8))
         }
         val current = seriesStore.current()
         val dialog = AlertDialog.Builder(this)
-            .setTitle("Séries")
+            .setTitle(current?.name ?: getString(R.string.series_title))
             .setView(ScrollView(this).apply { addView(list) })
-            .setPositiveButton("Nouvelle série") { _, _ -> openNewSeries() }
-            .setNegativeButton("Fermer", null)
+            .setPositiveButton(R.string.series_new) { _, _ -> openNewSeries() }
+            .setNegativeButton(R.string.action_close, null)
             .create()
 
-        fun action(label: String, proOnly: Boolean = false, run: () -> Unit) {
+        // Actions de la série en cours, en tuiles (4 par ligne)
+        val tiles = mutableListOf<View>()
+        fun tile(icon: Int, caption: Int, proOnly: Boolean = false, active: Boolean = false, run: () -> Unit) {
             val locked = proOnly && !pro.isPro
-            list.addView(smallButton(if (locked) "$LOCK $label" else label) {
+            val box = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setPadding(dp(2), dp(12), dp(2), dp(10))
+                isClickable = true
+                isFocusable = true
+                isActivated = active
+                contentDescription = getString(caption)
+            }
+            val img = ImageView(this).apply {
+                setImageDrawable(if (locked) skin.withLock(drawable(icon), drawable(R.drawable.ic_lock)) else drawable(icon))
+            }
+            val text = TextView(this).apply {
+                text = getString(caption)
+                setSingleLine(true)
+            }
+            box.addView(img, LinearLayout.LayoutParams(dp(26), dp(26)))
+            box.addView(text, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(6)
+            })
+            skin.tile(box, img, text)
+            box.setOnClickListener {
                 dialog.dismiss()
                 if (locked) showProDialog() else run()
-            }, fullWidth(top = 8))
+            }
+            tiles += box
         }
-
         if (current != null) {
-            list.addView(sectionTitle("Série en cours : ${current.name}"))
-            action("Revoir les vues") { openReview(current) }
-            action("Partager la série") { shareSeries(current) }
-            action(if (current.hasCover) "Refaire la pochette" else "Photographier la pochette") { startCover() }
-            action("Retraiter la série avec « ${store.selected().name} »") { confirmReprocess(current, store.selected()) }
-            action("Planche contact", proOnly = true) { makeContactSheet(current) }
-            action("Caler les couleurs sur la pellicule", proOnly = true) { rollColors(current) }
-        } else {
-            list.addView(sectionTitle("Hors série"))
+            tile(R.drawable.ic_photo_library, R.string.tile_frames) { openReview(current) }
+            tile(R.drawable.ic_share, R.string.tile_share) { shareSeries(current) }
+            tile(R.drawable.ic_autorenew, R.string.tile_reprocess) { confirmReprocess(current, store.selected()) }
+            tile(R.drawable.ic_grid_on, R.string.tile_sheet, proOnly = true) { makeContactSheet(current) }
+            tile(R.drawable.ic_palette, R.string.tile_colors, proOnly = true) { rollColors(current) }
         }
-        action("Importer des négatifs déjà photographiés", proOnly = true) {
+        tile(R.drawable.ic_add_to_photos, R.string.tile_import, proOnly = true) {
             pickImages.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
         }
-        action(if (currentMirror()) "Miroir : oui (négatif retourné)" else "Miroir : non") { toggleMirror() }
-
-        list.addView(sectionTitle("Changer de série"))
-        list.addView(listRow("Aucune série (dossier Negatif)", current == null).apply {
-            setOnClickListener {
-                dialog.dismiss()
-                switchSeries(null)
+        tile(R.drawable.ic_flip, R.string.tile_mirror, active = currentMirror()) { toggleMirror() }
+        tiles.chunked(4).forEachIndexed { r, rowTiles ->
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            for (i in 0 until 4) {
+                val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    if (i > 0) marginStart = dp(6)
+                }
+                row.addView(rowTiles.getOrNull(i) ?: View(this), lp)
             }
-        })
+            list.addView(row, fullWidth(top = if (r == 0) 4 else 6))
+        }
+
+        // Séries (appui long : retirer de la liste)
+        list.addView(divider())
         for (s in seriesStore.all.asReversed()) {
-            val vues = if (s.count > 1) "vues" else "vue"
-            val label = "${s.name}   ${s.count} $vues${if (s.hasCover) " + pochette" else ""}"
-            list.addView(listRow(label, s.id == current?.id).apply {
+            list.addView(listRow(skin.nameAndCount(s.name, s.count.toString()), s.id == current?.id).apply {
                 setOnClickListener {
                     dialog.dismiss()
                     switchSeries(s)
@@ -1581,10 +1633,12 @@ class MainActivity : AppCompatActivity() {
                 }
             })
         }
-        list.addView(helpText(
-            "Chaque série a son propre dossier dans Images/Negatif. " +
-                "Appui long sur une série pour la retirer de la liste (les photos restent)."
-        ), fullWidth(top = 10))
+        list.addView(listRow(getString(R.string.series_none_row), current == null).apply {
+            setOnClickListener {
+                dialog.dismiss()
+                switchSeries(null)
+            }
+        })
         dialog.show()
         skin.dialog(dialog)
     }
@@ -1606,23 +1660,17 @@ class MainActivity : AppCompatActivity() {
         }
         val name = EditText(this).apply {
             skin.edit(this)
-            hint = "Nom de la série"
+            hint = getString(R.string.hint_series_name)
             setText(seriesStore.suggestName())
             setSingleLine(true)
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
             selectAll()
         }
-        val cover = CheckBox(this).apply {
-            skin.compound(this)
-            text = "Photographier la pochette d'abord"
-            isChecked = true
-        }
         box.addView(name, fullWidth())
-        box.addView(cover, fullWidth(top = 8))
         val dialog = AlertDialog.Builder(this)
-            .setTitle("Nouvelle série")
+            .setTitle(R.string.series_new)
             .setView(box)
-            .setPositiveButton("Créer") { _, _ ->
+            .setPositiveButton(R.string.action_create) { _, _ ->
                 // La nouvelle série reprend l'orientation et l'exposition en cours (même support, même lumière).
                 val rotation = currentRotation()
                 val mirror = currentMirror()
@@ -1634,9 +1682,8 @@ class MainActivity : AppCompatActivity() {
                 switchSeries(s)
                 s.profileId = store.selectedId
                 seriesStore.save()
-                if (cover.isChecked) startCover()
             }
-            .setNegativeButton("Annuler", null)
+            .setNegativeButton(R.string.action_cancel, null)
             .showSkinned()
         dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE)
         name.requestFocus()
@@ -1644,16 +1691,25 @@ class MainActivity : AppCompatActivity() {
 
     private fun confirmRemoveSeries(s: Series) {
         AlertDialog.Builder(this)
-            .setMessage("Retirer « ${s.name} » de la liste ? Les photos restent dans la galerie.")
-            .setPositiveButton("Retirer") { _, _ ->
+            .setMessage(getString(R.string.confirm_remove_series, s.name))
+            .setPositiveButton(R.string.action_remove) { _, _ ->
                 seriesStore.remove(s)
                 refreshSeriesButton()
             }
-            .setNegativeButton("Annuler", null)
+            .setNegativeButton(R.string.action_cancel, null)
             .showSkinned()
     }
 
     // ---------------------------------------------------------------- pochette et reprise
+
+    /** Bouton pochette en haut à gauche : la photographier (ou annuler). */
+    private fun onCoverClick() {
+        when {
+            seriesStore.current() == null -> toast(R.string.info_cover_needs_series)
+            coverPending -> endCover()
+            else -> startCover()
+        }
+    }
 
     /** Prochaine photo = pochette : sans inversion, sans recadrage. */
     private fun startCover() {
@@ -1661,8 +1717,9 @@ class MainActivity : AppCompatActivity() {
         setArmed(false)
         cancelRetake()
         coverPending = true
-        showBanner("Photographie la pochette", "Passer")
-        applyFilter(store.presets.first { it.id == "p_normal" })
+        coverButton.isActivated = true
+        showBanner(R.drawable.ic_add_photo_alternate, getString(R.string.banner_cover))
+        applyFilter(store.presets.first { it.id == Presets.NORMAL_ID })
         applyWb(Wb.AUTO)
         refreshCropPreview()
         updateStatus()
@@ -1671,6 +1728,7 @@ class MainActivity : AppCompatActivity() {
     private fun endCover() {
         if (!coverPending) return
         coverPending = false
+        coverButton.isActivated = false
         coverBanner.visibility = View.GONE
         applyProfile(store.selected())
         refreshCropPreview()
@@ -1682,7 +1740,7 @@ class MainActivity : AppCompatActivity() {
         if (coverPending) endCover()
         setArmed(false)
         retakeIndex = index
-        showBanner("Reprise de la vue $index", "Annuler")
+        showBanner(R.drawable.ic_replay, String.format(Locale.US, "%02d", index))
         updateStatus()
     }
 
@@ -1693,9 +1751,9 @@ class MainActivity : AppCompatActivity() {
         updateStatus()
     }
 
-    private fun showBanner(text: String, action: String) {
+    private fun showBanner(icon: Int, text: String) {
+        bannerIcon.setImageResource(icon)
         bannerText.text = text
-        bannerAction.text = action
         coverBanner.visibility = View.VISIBLE
     }
 
@@ -1706,9 +1764,9 @@ class MainActivity : AppCompatActivity() {
     // ---------------------------------------------------------------- revoir, partager
 
     private fun reviewLabel(item: Media.Item): String = when (item.kind) {
-        Media.Kind.COVER -> "Pochette"
-        Media.Kind.SHEET -> "Planche"
-        else -> "Vue ${item.index}"
+        Media.Kind.COVER -> getString(R.string.label_cover)
+        Media.Kind.SHEET -> getString(R.string.label_sheet)
+        else -> String.format(Locale.US, "%02d", item.index)
     }
 
     /** Grille des vues de la série : toucher une vue la retouche, appui long pour les autres actions. */
@@ -1718,43 +1776,39 @@ class MainActivity : AppCompatActivity() {
         val shown = items
             .filter { it.kind == Media.Kind.FRAME || it.kind == Media.Kind.COVER || it.kind == Media.Kind.SHEET }
             .sortedWith(compareBy({ if (it.kind == Media.Kind.FRAME) 1 else if (it.kind == Media.Kind.COVER) 0 else 2 }, { it.index }))
-        if (shown.isEmpty()) return toast("Aucune vue dans cette série pour l'instant")
+        if (shown.isEmpty()) return toast(R.string.info_no_frames)
         val frames = shown.filter { it.kind == Media.Kind.FRAME }
         val negatives = items.filter { it.kind == Media.Kind.NEGATIVE }.associateBy { it.index }
-        val content = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
+        val grid = GridLayout(this).apply {
+            columnCount = 3
             setPadding(dp(12), dp(4), dp(12), dp(8))
         }
-        content.addView(helpText(
-            "Touche une vue pour la retoucher (cadrage, redressement, profil). Appui long : voir, pivoter, refaire."
-        ), fullWidth())
-        val grid = GridLayout(this).apply { columnCount = 3 }
-        content.addView(grid, fullWidth(top = 6))
         val cell = max(dp(60), (resources.displayMetrics.widthPixels - dp(120)) / 3)
         val dialog = AlertDialog.Builder(this)
-            .setTitle("${series.name} : ${frames.size} ${if (frames.size > 1) "vues" else "vue"}")
-            .setView(ScrollView(this).apply { addView(content) })
-            .setNegativeButton("Fermer", null)
+            .setTitle("${series.name}  ${frames.size}")
+            .setView(ScrollView(this).apply { addView(grid) })
+            .setNegativeButton(R.string.action_close, null)
             .create()
         for (item in shown) {
             val box = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER_HORIZONTAL
-                setPadding(dp(4), dp(4), dp(4), dp(4))
+                setPadding(dp(3), dp(3), dp(3), dp(3))
                 isClickable = true
                 isFocusable = true
             }
             val img = ImageView(this).apply {
                 scaleType = ImageView.ScaleType.CENTER_CROP
-                setBackgroundColor(0xFF222222.toInt())
+                setBackgroundColor(0xFF1A1A1A.toInt())
             }
             box.addView(img, LinearLayout.LayoutParams(cell, cell))
             box.addView(TextView(this).apply {
                 text = reviewLabel(item)
-                textSize = 12f
-                gravity = Gravity.CENTER
-                setTextColor(Color.WHITE)
-            })
+                gravity = Gravity.START
+                skin.value(this)
+                setTextColor(skin.gold)
+                setPadding(0, dp(3), 0, 0)
+            }, LinearLayout.LayoutParams(cell, ViewGroup.LayoutParams.WRAP_CONTENT))
             box.setOnClickListener {
                 dialog.dismiss()
                 if (item.kind == Media.Kind.FRAME) {
@@ -1789,7 +1843,7 @@ class MainActivity : AppCompatActivity() {
     private fun reviewActions(series: Series, item: Media.Item) {
         val actions = mutableListOf<Pair<String, () -> Unit>>()
         if (item.kind == Media.Kind.FRAME) {
-            actions += "Retoucher" to {
+            actions += getString(R.string.action_edit) to {
                 val items = Media.list(this, series.relativePath)
                 val frames = items.filter { it.kind == Media.Kind.FRAME }.sortedBy { it.index }
                 val negatives = items.filter { it.kind == Media.Kind.NEGATIVE }.associateBy { it.index }
@@ -1797,17 +1851,13 @@ class MainActivity : AppCompatActivity() {
                 if (i >= 0) openRetouch(series, frames, negatives, i)
             }
         }
-        actions += "Voir" to { openUri(item.uri) }
-        actions += "Pivoter de 90°" to { rotateStored(series, item) }
-        when (item.kind) {
-            Media.Kind.FRAME -> actions += "Refaire cette vue" to { startRetake(item.index) }
-            Media.Kind.COVER -> actions += "Refaire la pochette" to { startCover() }
-            else -> Unit
-        }
+        actions += getString(R.string.action_view) to { openUri(item.uri) }
+        actions += getString(R.string.action_rotate) to { rotateStored(series, item) }
+        if (item.kind == Media.Kind.FRAME) actions += getString(R.string.action_retake) to { startRetake(item.index) }
         AlertDialog.Builder(this)
             .setTitle(reviewLabel(item))
             .setItems(actions.map { it.first }.toTypedArray()) { _, which -> actions[which].second() }
-            .setNegativeButton("Fermer", null)
+            .setNegativeButton(R.string.action_close, null)
             .showSkinned()
     }
 
@@ -1836,9 +1886,9 @@ class MainActivity : AppCompatActivity() {
                 result.onSuccess { t ->
                     freshThumbs.remove(item.uri)
                     if (t != null) freshThumbs[item.uri] = t
-                    if (then == null) toast("${reviewLabel(item)} pivotée")
+                    if (then == null) toast(R.string.info_rotated, reviewLabel(item))
                     then?.invoke()
-                }.onFailure { toast("Rotation impossible : ${it.message}") }
+                }.onFailure { toast(R.string.err_rotate, it.message.orEmpty()) }
             }
         }
     }
@@ -1860,7 +1910,7 @@ class MainActivity : AppCompatActivity() {
         val dialog = Dialog(this, R.style.Theme_Negatif)
         val rootBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(if (skin.classic) Color.BLACK else skin.bg)
+            setBackgroundColor(skin.bg)
         }
         ViewCompat.setOnApplyWindowInsetsListener(rootBox) { v, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
@@ -1907,9 +1957,9 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        val angleRefresh = makeSlider(sliderBox, "Redresser", -10f, 10f, 400, 0f,
+        val angleRefresh = iconSlider(sliderBox, drawable(R.drawable.ic_straighten), R.string.cd_straighten, -10f, 10f, 400, 0f,
             { angle }, { angle = (it * 10f).roundToInt() / 10f },
-            { String.format(Locale.FRANCE, "%+.1f°", it) }) {
+            { String.format(Locale.US, "%+.1f°", it) }) {
             editor.angle = angle
             editor.showGrid = true
             handler.removeCallbacks(hideGrid)
@@ -1952,7 +2002,7 @@ class MainActivity : AppCompatActivity() {
                     result.onSuccess { t ->
                         freshThumbs[item.uri] = t
                         if (item.uri == lastUri) thumb.setImageBitmap(t)
-                    }.onFailure { toast("$label : retouche non enregistrée (${it.message})") }
+                    }.onFailure { toast(R.string.err_retouch_save, label) }
                 }
             }
             // Le cadre est mémorisé tout de suite : le rendu suivant de cette vue part de là.
@@ -1977,11 +2027,7 @@ class MainActivity : AppCompatActivity() {
             angle = initial.angle
             profileId = initial.profileId
             title.text = "${reviewLabel(item)}   ${i + 1} / ${frames.size}"
-            info.text = if (negative != null) {
-                "Fais glisser les coins ou les bords du cadre. Les flèches enregistrent."
-            } else {
-                "Négatif non enregistré : cadrage et redressement du positif seulement."
-            }
+            info.text = getString(if (negative != null) R.string.retouch_hint else R.string.retouch_no_negative)
             chipsScroll.visibility = if (negative != null) View.VISIBLE else View.GONE
             refreshChips()
             angleRefresh()
@@ -1994,7 +2040,7 @@ class MainActivity : AppCompatActivity() {
                         return@runOnUiThread
                     }
                     if (bmp == null) {
-                        toast("Impossible d'ouvrir ${reviewLabel(item)}")
+                        toast(R.string.err_open, reviewLabel(item))
                         return@runOnUiThread
                     }
                     val old = editor.bitmap
@@ -2025,11 +2071,11 @@ class MainActivity : AppCompatActivity() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(12), dp(8), dp(12), dp(4))
         }
-        val prev = smallButton("‹  Préc.") { if (pos > 0) saveCurrent { load(pos - 1) } }
-        val next = smallButton("Suiv.  ›") { if (pos < frames.size - 1) saveCurrent { load(pos + 1) } }
-        top.addView(prev, LinearLayout.LayoutParams(dp(92), ViewGroup.LayoutParams.WRAP_CONTENT))
+        val prev = iconButton(R.drawable.ic_chevron_left, R.string.cd_previous) { if (pos > 0) saveCurrent { load(pos - 1) } }
+        val next = iconButton(R.drawable.ic_chevron_right, R.string.cd_next) { if (pos < frames.size - 1) saveCurrent { load(pos + 1) } }
+        top.addView(prev, square(48))
         top.addView(title, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        top.addView(next, LinearLayout.LayoutParams(dp(92), ViewGroup.LayoutParams.WRAP_CONTENT))
+        top.addView(next, square(48))
         rootBox.addView(top, fullWidth())
         rootBox.addView(editor, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         rootBox.addView(info, fullWidth(top = 2))
@@ -2041,15 +2087,15 @@ class MainActivity : AppCompatActivity() {
         })
         rootBox.addView(sliderBox, fullWidth())
 
-        // Outils
+        // Outils : pivoter, cadre auto, image entière, rétablir
         val tools = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(dp(12), dp(8), dp(12), 0)
         }
-        tools.addView(smallButton("↻ 90°") {
-            if (!editor.isEnabled) return@smallButton
+        tools.addView(iconButton(R.drawable.ic_rotate_right, R.string.cd_rotate) {
+            if (!editor.isEnabled) return@iconButton
             val item = frames[pos]
-            val b = editor.bitmap ?: return@smallButton
+            val b = editor.bitmap ?: return@iconButton
             editor.isEnabled = false
             // Fichiers tournés en fond ; le cadre en cours et le cadre mémorisé suivent tout de suite.
             rotateStored(series, item, turnEdit = false) { }
@@ -2065,21 +2111,21 @@ class MainActivity : AppCompatActivity() {
             editor.bitmap = turned
             editor.crop = crop.copyOf()
             editor.isEnabled = true
-        }, weighted())
-        tools.addView(smallButton("Auto") {
-            val b = editor.bitmap ?: return@smallButton
-            if (!editor.isEnabled) return@smallButton
-            if (!fromNegative) return@smallButton toast("Le cadrage auto a besoin du négatif")
+        }, weightedH(48))
+        tools.addView(iconButton(R.drawable.ic_crop_free, R.string.cd_auto_crop) {
+            val b = editor.bitmap ?: return@iconButton
+            if (!editor.isEnabled) return@iconButton
+            if (!fromNegative) return@iconButton toast(R.string.err_auto_crop_negative)
             val found = EditRender.detectCrop(b, angle, settings.cropMarginPct)
-                ?: return@smallButton toast("Vue non trouvée sur ce négatif")
+                ?: return@iconButton toast(R.string.err_frame_not_found)
             crop = found
             editor.crop = found.copyOf()
-        }, weighted(start = 6))
-        tools.addView(smallButton("Entier") {
+        }, weightedH(48, start = 6))
+        tools.addView(iconButton(R.drawable.ic_fullscreen, R.string.cd_full_frame) {
             crop = CropMath.FULL.copyOf()
             editor.crop = crop.copyOf()
-        }, weighted(start = 6))
-        tools.addView(smallButton("Rétablir") {
+        }, weightedH(48, start = 6))
+        tools.addView(iconButton(R.drawable.ic_undo, R.string.cd_undo) {
             crop = initial.crop.copyOf()
             angle = initial.angle
             profileId = initial.profileId
@@ -2088,40 +2134,33 @@ class MainActivity : AppCompatActivity() {
             editor.filter = if (fromNegative) ColorMatrixColorFilter(matrixFor(profileId)) else null
             angleRefresh()
             refreshChips()
-        }, weighted(start = 6))
+        }, weightedH(48, start = 6))
         rootBox.addView(tools, fullWidth())
 
+        // Voir, refaire la vue, terminé
         val bottom = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(dp(12), dp(8), dp(12), dp(12))
         }
-        bottom.addView(smallButton("Voir") {
+        bottom.addView(iconButton(R.drawable.ic_visibility, R.string.cd_view) {
             val uri = frames[pos].uri
             saveCurrent(null)
             whenWritten { openUri(uri) }
-        }, weighted())
-        bottom.addView(smallButton("Refaire la vue") {
+        }, weightedH(48))
+        bottom.addView(iconButton(R.drawable.ic_replay, R.string.cd_retake) {
             val index = frames[pos].index
             after = { startRetake(index) }
             initial = current() // la reprise remplace la vue : rien à enregistrer
             dialog.dismiss()
-        }, weighted(start = 6))
-        bottom.addView(TextView(this).apply {
-            text = "Terminé"
-            textSize = 14f
-            gravity = Gravity.CENTER
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
-            setTextColor(Color.BLACK)
-            setBackgroundResource(R.drawable.btn_primary_bg)
-            setPadding(dp(10), dp(10), dp(10), dp(10))
-            setOnClickListener { dialog.dismiss() }
-            skin.button(this, Skin.Kind.PRIMARY)
-        }, weighted(start = 6))
+        }, weightedH(48, start = 6))
+        bottom.addView(iconButton(R.drawable.ic_check, R.string.cd_done, Skin.Kind.PRIMARY) { dialog.dismiss() },
+            weightedH(48, start = 6))
         rootBox.addView(bottom, fullWidth())
 
         dialog.setContentView(rootBox)
         dialog.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         dialog.setOnDismissListener {
+            retouchInfo = null
             handler.removeCallbacks(hideGrid)
             saveCurrent(null)
             generation++
@@ -2131,22 +2170,24 @@ class MainActivity : AppCompatActivity() {
             val then = after
             whenWritten { then?.invoke() } // grille rouverte avec les miniatures à jour
         }
+        retouchInfo = { msg -> info.text = msg }
         dialog.show()
         load(pos)
     }
 
+
     private fun shareSeries(series: Series) {
         val items = Media.list(this, series.relativePath).filter { it.kind != Media.Kind.OTHER }
-        if (items.isEmpty()) return toast("Rien à partager dans cette série pour l'instant")
+        if (items.isEmpty()) return toast(R.string.info_nothing_to_share)
         val hasNegatives = items.any { it.kind == Media.Kind.NEGATIVE }
         if (!hasNegatives) return sendAll(items.map { it.uri }, series.name)
         AlertDialog.Builder(this)
-            .setTitle("Partager ${series.name}")
-            .setItems(arrayOf("Positifs, pochette et planche", "Tout, avec les négatifs")) { _, which ->
+            .setTitle(series.name)
+            .setItems(arrayOf(getString(R.string.share_positives), getString(R.string.share_all))) { _, which ->
                 val chosen = if (which == 0) items.filter { it.kind != Media.Kind.NEGATIVE } else items
                 sendAll(chosen.map { it.uri }, series.name)
             }
-            .setNegativeButton("Annuler", null)
+            .setNegativeButton(R.string.action_cancel, null)
             .showSkinned()
     }
 
@@ -2158,9 +2199,9 @@ class MainActivity : AppCompatActivity() {
             .putExtra(Intent.EXTRA_SUBJECT, title)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         try {
-            startActivity(Intent.createChooser(intent, "Partager $title"))
+            startActivity(Intent.createChooser(intent, title))
         } catch (e: ActivityNotFoundException) {
-            toast("Aucune appli pour partager")
+            toast(R.string.err_no_share_app)
         }
     }
 
@@ -2168,11 +2209,11 @@ class MainActivity : AppCompatActivity() {
 
     private fun makeContactSheet(series: Series) {
         val frames = Media.list(this, series.relativePath).filter { it.kind == Media.Kind.FRAME }.sortedBy { it.index }
-        if (frames.isEmpty()) return toast("Aucune vue dans cette série pour l'instant")
-        toast("Planche contact en préparation...")
+        if (frames.isEmpty()) return toast(R.string.info_no_frames)
+        toast(R.string.info_sheet_wait)
         ioExecutor.execute {
             val result = runCatching {
-                val sheet = ContactSheet.build(this, series.name, frames)
+                val sheet = ContactSheet.build(this, series.name, resources.getQuantityString(R.plurals.frames, frames.size, frames.size), frames)
                 try {
                     Media.save(this, sheet, "${series.folder}_planche.jpg", series.relativePath, replace = true)
                 } finally {
@@ -2180,7 +2221,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             runOnUiThread {
-                result.onSuccess { openUri(it) }.onFailure { toast("Planche impossible : ${it.message}") }
+                result.onSuccess { openUri(it) }.onFailure { toast(R.string.err_sheet, it.message.orEmpty()) }
             }
         }
     }
@@ -2189,14 +2230,14 @@ class MainActivity : AppCompatActivity() {
     private fun rollColors(series: Series) {
         val hist = series.rollHist
         if (hist == null || series.rollFrames < 3) {
-            return toast("Prends au moins 3 vues de cette série avec un profil inversé, puis recommence")
+            return toast(R.string.err_roll_min)
         }
         val src = store.selected()
         val levels = RollLevels.levels(hist, src.base, src.invert)
-            ?: return toast("Pas assez d'image exploitable dans la série")
+            ?: return toast(R.string.err_roll_data)
         val existing = series.rollProfileId?.let { store.find(it) }?.takeIf { !it.builtIn }
         val rp: Profile = if (existing == null) {
-            src.copyAs(store.newId(), "${series.name} pellicule", false).also {
+            src.copyAs(store.newId(), getString(R.string.roll_profile_name, series.name), false).also {
                 store.customs += it
                 series.rollProfileId = it.id
             }
@@ -2213,17 +2254,14 @@ class MainActivity : AppCompatActivity() {
 
         val negatives = Media.list(this, series.relativePath).filter { it.kind == Media.Kind.NEGATIVE }
         if (negatives.isEmpty()) {
-            toast("Couleurs calées sur ${series.rollFrames} vues. Les prochaines photos les utiliseront.")
+            toast(R.string.info_roll_done, series.rollFrames)
             return
         }
         AlertDialog.Builder(this)
-            .setTitle("Couleurs calées")
-            .setMessage(
-                "Profil « ${rp.name} » calé sur ${series.rollFrames} vues.\n\n" +
-                    "Retraiter les ${negatives.size} vues déjà prises à partir de leurs négatifs ?"
-            )
-            .setPositiveButton("Retraiter") { _, _ -> reprocess(series, negatives, rp) }
-            .setNegativeButton("Non", null)
+            .setTitle(R.string.roll_title)
+            .setMessage(getString(R.string.roll_message, rp.name, series.rollFrames, negatives.size))
+            .setPositiveButton(R.string.action_reprocess) { _, _ -> reprocess(series, negatives, rp) }
+            .setNegativeButton(R.string.action_no, null)
             .showSkinned()
     }
 
@@ -2231,22 +2269,19 @@ class MainActivity : AppCompatActivity() {
     private fun confirmReprocess(series: Series, profile: Profile) {
         val negatives = Media.list(this, series.relativePath).filter { it.kind == Media.Kind.NEGATIVE }
         if (negatives.isEmpty()) {
-            return toast("Aucun négatif enregistré dans cette série. Active « Enregistrer aussi le négatif » dans les réglages.")
+            return toast(R.string.err_no_negatives)
         }
         AlertDialog.Builder(this)
-            .setTitle("Retraiter ${series.name}")
-            .setMessage(
-                "Refaire les ${negatives.size} vues avec le profil « ${profile.name} » ?\n\n" +
-                    "Le cadrage et le redressement de chaque vue sont gardés."
-            )
-            .setPositiveButton("Retraiter") { _, _ -> reprocess(series, negatives, profile) }
-            .setNegativeButton("Annuler", null)
+            .setTitle(series.name)
+            .setMessage(getString(R.string.reprocess_message, negatives.size, profile.name))
+            .setPositiveButton(R.string.action_reprocess) { _, _ -> reprocess(series, negatives, profile) }
+            .setNegativeButton(R.string.action_cancel, null)
             .showSkinned()
     }
 
     /** Refait les positifs d'une série à partir des négatifs enregistrés, avec leur cadre et leur redressement. */
     private fun reprocess(series: Series, negatives: List<Media.Item>, profile: Profile) {
-        if (busy) return toast("Une photo est en cours, réessaie dans un instant")
+        if (busy) return toast(R.string.err_busy)
         val frames = Media.list(this, series.relativePath)
             .filter { it.kind == Media.Kind.FRAME }
             .associateBy { it.index }
@@ -2278,7 +2313,7 @@ class MainActivity : AppCompatActivity() {
                     }.onSuccess { done += neg.index }
                 }
                 val step = i + 1
-                runOnUiThread { showProgress("Retraitement : $step / ${negatives.size}") }
+                runOnUiThread { showProgress(getString(R.string.progress_reprocess, step, negatives.size)) }
             }
             runOnUiThread {
                 busy = false
@@ -2291,14 +2326,14 @@ class MainActivity : AppCompatActivity() {
                 seriesStore.save()
                 updateStatus()
                 val total = done.size
-                toast("$total ${if (total > 1) "vues retraitées" else "vue retraitée"}")
+                toast(resources.getQuantityString(R.plurals.frames_reprocessed, total, total))
             }
         }
     }
 
     /** Négatifs déjà photographiés (boîtier, ancien scan...) traités comme des prises de vue. */
     private fun importNegatives(uris: List<Uri>) {
-        if (busy) return toast("Une photo est en cours, réessaie dans un instant")
+        if (busy) return toast(R.string.err_busy)
         if (coverPending) endCover()
         cancelRetake()
         setArmed(false)
@@ -2318,7 +2353,7 @@ class MainActivity : AppCompatActivity() {
                 val step = i + 1
                 runOnUiThread {
                     if (result != null && !isDestroyed) recordResult(job, result)
-                    showProgress("Import : $step / ${uris.size}")
+                    showProgress(getString(R.string.progress_import, step, uris.size))
                 }
             }
             val total = ok
@@ -2327,7 +2362,7 @@ class MainActivity : AppCompatActivity() {
                 shutter.isEnabled = true
                 refreshSeriesButton()
                 updateStatus()
-                toast("$total ${if (total > 1) "négatifs importés" else "négatif importé"}")
+                toast(resources.getQuantityString(R.plurals.negatives_imported, total, total))
             }
         }
     }
@@ -2559,18 +2594,18 @@ class MainActivity : AppCompatActivity() {
         shutter.isEnabled = true
         if (result == null) {
             sharp.shotCancelled()
-            toast("Échec de la photo : ${error?.message ?: "erreur inconnue"}")
+            toast(R.string.err_photo, error?.message ?: getString(R.string.err_unknown))
             return
         }
         recordResult(job, result)
-        skin.onShot(this, previewView, shutter, thumb, result.thumb, if (job.seriesId != null) seriesButton else null)
+        skin.onShot(thumb)
         lastInfo = LastInfo(job.seriesId, job.index, job.cover, result.hasNegative)
         if (job.cover) {
             endCover()
         } else {
             sharp.shotDone()
             if (job.replace) cancelRetake()
-            if (job.crop && result.crop == null && !armed) toast("Vue non trouvée : photo entière")
+            if (job.crop && result.crop == null && !armed) toast(R.string.info_crop_none)
         }
         showRotateButton(job.cover)
         refreshSeriesButton()
@@ -2585,6 +2620,7 @@ class MainActivity : AppCompatActivity() {
         val series = job.seriesId?.let { id -> seriesStore.all.firstOrNull { it.id == id } } ?: return
         if (job.cover) {
             series.hasCover = true
+            freshThumbs[result.uri] = result.thumb // miniature de la pochette en haut à gauche
         } else {
             series.count = max(series.count, job.index)
             if (result.hasNegative) {
@@ -2621,13 +2657,12 @@ class MainActivity : AppCompatActivity() {
 
     /** Pivote la photo qui vient d'être prise ; la rotation est retenue pour les vues suivantes. */
     private fun onRotateClick() {
-        skin.onRotate(rotateButton)
         handler.removeCallbacks(hideRotate)
         handler.postDelayed(hideRotate, ROTATE_WINDOW_MS)
         if (!rotateIsCover) {
             val degrees = (currentRotation() + 90) % 360
             rememberRotation(degrees)
-            toast("Pivotée. Vues suivantes tournées de $degrees°")
+            toast(R.string.info_rotation_next, degrees)
         }
         val info = lastInfo
         ioExecutor.execute {
@@ -2636,6 +2671,7 @@ class MainActivity : AppCompatActivity() {
                 if (t == null || isDestroyed) return@runOnUiThread
                 thumb.setImageBitmap(t)
                 lastUri?.let { freshThumbs[it] = t }
+                if (info?.cover == true) refreshCoverButton()
                 // Le cadre mémorisé suit le négatif tourné.
                 if (info != null && !info.cover && info.hasNegative) rotateEdit(info.seriesId, info.index)
             }
@@ -2657,12 +2693,12 @@ class MainActivity : AppCompatActivity() {
         try {
             startActivity(intent)
         } catch (e: ActivityNotFoundException) {
-            toast("Aucune appli pour ouvrir l'image")
+            toast(R.string.err_no_viewer)
         }
     }
 
     private fun openLast() {
-        val uri = lastUri ?: return toast("Pas encore de photo")
+        val uri = lastUri ?: return toast(R.string.info_no_photo)
         openUri(uri)
     }
 
@@ -2674,42 +2710,46 @@ class MainActivity : AppCompatActivity() {
         onClick: () -> Unit,
     ): TextView = TextView(this).apply {
         text = label
-        textSize = 13f
         gravity = Gravity.CENTER
-        setTextColor(Color.WHITE)
-        setBackgroundResource(R.drawable.btn_bg)
-        setPadding(dp(10), dp(10), dp(10), dp(10))
+        setPadding(dp(10), dp(12), dp(10), dp(12))
         isClickable = true
         isFocusable = true
         setOnClickListener { onClick() }
         skin.button(this, kind)
     }
 
-    private fun listRow(label: String, selected: Boolean): TextView = TextView(this).apply {
+    private fun iconButton(
+        icon: Int,
+        description: Int,
+        kind: Skin.Kind = Skin.Kind.NORMAL,
+        onClick: () -> Unit,
+    ): ImageView = ImageView(this).apply {
+        setImageResource(icon)
+        contentDescription = getString(description)
+        isClickable = true
+        isFocusable = true
+        setOnClickListener { onClick() }
+        skin.icon(this, kind)
+    }
+
+    /** Icône prête à teinter (copie : ne modifie pas les autres usages de la même icône). */
+    private fun drawable(res: Int): Drawable = requireNotNull(ContextCompat.getDrawable(this, res)).mutate()
+
+    /** Icône à placer dans un texte (taille fixe). */
+    private fun smallIcon(res: Int, size: Int = 16): Drawable = drawable(res).apply { setBounds(0, 0, dp(size), dp(size)) }
+
+    private fun listRow(label: CharSequence, selected: Boolean): TextView = TextView(this).apply {
         text = label
-        textSize = 15f
-        setTextColor(this@MainActivity.getColorStateList(R.color.chip_text))
-        setBackgroundResource(R.drawable.chip_bg)
         isSelected = selected
         setPadding(dp(16), dp(12), dp(16), dp(12))
         isClickable = true
         isFocusable = true
-        layoutParams = fullWidth(top = 8)
+        layoutParams = fullWidth(top = 6)
         skin.row(this)
-    }
-
-    private fun sectionTitle(label: String): TextView = TextView(this).apply {
-        text = label
-        textSize = 14f
-        setTextColor(0xFFFFB74D.toInt())
-        setPadding(0, dp(16), 0, dp(4))
-        skin.title(this, label)
     }
 
     private fun helpText(label: String): TextView = TextView(this).apply {
         text = label
-        textSize = 12f
-        setTextColor(0x99FFFFFF.toInt())
         skin.help(this)
     }
 
@@ -2718,23 +2758,43 @@ class MainActivity : AppCompatActivity() {
         ViewGroup.LayoutParams.WRAP_CONTENT,
     ).apply { topMargin = dp(top) }
 
-    private fun weighted(start: Int = 0) = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+    private fun weightedH(height: Int, start: Int = 0) = LinearLayout.LayoutParams(0, dp(height), 1f)
         .apply { marginStart = dp(start) }
 
-    private fun fmt2(v: Float) = String.format(Locale.FRANCE, "%.2f", v)
+    private fun square(size: Int, start: Int = 0) = LinearLayout.LayoutParams(dp(size), dp(size))
+        .apply { marginStart = dp(start) }
+
+    private fun fmt2(v: Float) = String.format(Locale.US, "%.2f", v)
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).roundToInt()
 
-    private fun toast(msg: String) {
-        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+    private val hideInfo = Runnable {
+        infoBanner.animate().alpha(0f).setDuration(220L).withEndAction { infoBanner.visibility = View.GONE }.start()
     }
+
+    /** Message court en haut de l'aperçu (jamais sur le déclencheur). */
+    private fun toast(msg: String) {
+        retouchInfo?.let {
+            it(msg)
+            return
+        }
+        handler.removeCallbacks(hideInfo)
+        infoBanner.animate().cancel()
+        infoBanner.text = msg
+        if (infoBanner.visibility != View.VISIBLE) {
+            infoBanner.alpha = 0f
+            infoBanner.translationY = -dp(6).toFloat()
+            infoBanner.visibility = View.VISIBLE
+        }
+        infoBanner.animate().alpha(1f).translationY(0f).setDuration(180L).start()
+        handler.postDelayed(hideInfo, (1800L + msg.length * 35L).coerceAtMost(4500L))
+    }
+
+    private fun toast(id: Int, vararg args: Any) = toast(getString(id, *args))
 
     private companion object {
         /** Taille du carré de pipette, en fraction du petit côté de l'aperçu. */
         const val RETICLE_FRACTION = 0.06f
-
-        /** Cadenas des fonctions Pro. */
-        const val LOCK = "\uD83D\uDD12"
 
         const val FREE_PROFILES = ProfileStore.FREE_CUSTOM_PROFILES
 

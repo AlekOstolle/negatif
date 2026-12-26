@@ -13,7 +13,7 @@ import java.text.Normalizer
 
 /**
  * Écoute en continu et appelle [onTrigger] quand on dit « top ».
- * Reconnaissance sur l'appareil si le français est installé, sinon celle de Google en ligne.
+ * Reconnaissance dans la langue du téléphone, sur l'appareil si possible, sinon celle de Google en ligne.
  */
 class VoiceTrigger(
     private val context: Context,
@@ -30,7 +30,7 @@ class VoiceTrigger(
         if (running) return
         val local = SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
         if (!local && !SpeechRecognizer.isRecognitionAvailable(context)) {
-            onFatal("Reconnaissance vocale indisponible sur ce téléphone")
+            onFatal(context.getString(R.string.voice_unavailable))
             return
         }
         running = true
@@ -72,7 +72,7 @@ class VoiceTrigger(
         if (!running) return
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "fr-FR")
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE, java.util.Locale.getDefault().toLanguageTag())
             .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
             .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
@@ -115,7 +115,7 @@ class VoiceTrigger(
             when (error) {
                 SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> {
                     stop()
-                    onFatal("Micro non autorisé")
+                    onFatal(context.getString(R.string.voice_mic_denied))
                 }
                 SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED,
                 SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE -> {
@@ -124,7 +124,7 @@ class VoiceTrigger(
                         restart(100)
                     } else {
                         stop()
-                        onFatal("Le français n'est pas disponible pour la reconnaissance vocale")
+                        onFatal(context.getString(R.string.voice_language))
                     }
                 }
                 SpeechRecognizer.ERROR_RECOGNIZER_BUSY,

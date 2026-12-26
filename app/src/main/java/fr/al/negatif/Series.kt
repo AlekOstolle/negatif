@@ -80,7 +80,7 @@ class Series(
     }
 }
 
-class SeriesStore(context: Context) {
+class SeriesStore(private val context: Context) {
 
     private val prefs = context.getSharedPreferences("negatif", Context.MODE_PRIVATE)
 
@@ -130,7 +130,7 @@ class SeriesStore(context: Context) {
         prefs.edit().putString(K_SERIES, arr.toString()).apply()
     }
 
-    fun suggestName(): String = "Série ${all.size + 1}"
+    fun suggestName(): String = context.getString(R.string.series_default_name, all.size + 1)
 
     companion object {
         private const val K_SERIES = "series"

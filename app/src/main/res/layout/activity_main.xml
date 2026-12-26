@@ -6,7 +6,7 @@
     android:background="#000000"
     android:orientation="vertical">
 
-    <!-- Barre du haut : série en cours + réglages -->
+    <!-- Barre du haut : pochette, série en cours, exposition, réglages -->
     <LinearLayout
         android:id="@+id/topBar"
         android:layout_width="match_parent"
@@ -16,44 +16,42 @@
         android:paddingHorizontal="12dp"
         android:paddingVertical="6dp">
 
+        <ImageView
+            android:id="@+id/coverButton"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:clipToOutline="true"
+            android:contentDescription="@string/cd_cover"
+            android:src="@drawable/ic_add_photo_alternate" />
+
         <TextView
             android:id="@+id/seriesButton"
             android:layout_width="0dp"
-            android:layout_height="wrap_content"
+            android:layout_height="44dp"
+            android:layout_marginStart="6dp"
             android:layout_weight="1"
-            android:background="@drawable/btn_bg"
             android:ellipsize="end"
+            android:gravity="center_vertical"
             android:paddingHorizontal="12dp"
-            android:paddingVertical="9dp"
             android:singleLine="true"
             android:textColor="#FFFFFF"
-            android:textSize="14sp" />
+            android:textSize="15sp" />
 
-        <!-- Exposition : automatique ou bloquée (même luminosité sur toute la pellicule) -->
-        <TextView
+        <ImageView
             android:id="@+id/expoButton"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="8dp"
-            android:background="@drawable/btn_bg"
-            android:paddingHorizontal="12dp"
-            android:paddingVertical="9dp"
-            android:singleLine="true"
-            android:text="Expo auto"
-            android:textColor="#FFFFFF"
-            android:textSize="14sp" />
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:layout_marginStart="6dp"
+            android:contentDescription="@string/cd_exposure"
+            android:src="@drawable/ic_brightness_auto" />
 
-        <TextView
+        <ImageView
             android:id="@+id/settingsButton"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="8dp"
-            android:background="@drawable/btn_bg"
-            android:paddingHorizontal="12dp"
-            android:paddingVertical="9dp"
-            android:text="Réglages"
-            android:textColor="#FFFFFF"
-            android:textSize="14sp" />
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:layout_marginStart="6dp"
+            android:contentDescription="@string/cd_settings"
+            android:src="@drawable/ic_settings" />
     </LinearLayout>
 
     <!-- Zone d'aperçu -->
@@ -105,69 +103,82 @@
             android:id="@+id/zoomLabel"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_gravity="top|center_horizontal"
+            android:layout_gravity="top|start"
+            android:layout_marginStart="12dp"
             android:layout_marginTop="12dp"
             android:alpha="0"
-            android:background="@drawable/pill_bg"
-            android:paddingHorizontal="12dp"
+            android:paddingHorizontal="10dp"
             android:paddingVertical="4dp"
             android:textColor="#FFFFFF"
-            android:textSize="14sp" />
+            android:textSize="13sp" />
+
+        <!-- Messages courts (en haut, loin du déclencheur) -->
+        <TextView
+            android:id="@+id/infoBanner"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="top|center_horizontal"
+            android:layout_marginHorizontal="24dp"
+            android:layout_marginTop="12dp"
+            android:alpha="0"
+            android:gravity="center"
+            android:maxLines="3"
+            android:paddingHorizontal="14dp"
+            android:paddingVertical="8dp"
+            android:textColor="#FFFFFF"
+            android:textSize="13sp"
+            android:visibility="gone" />
 
         <!-- Flèche de rotation, quelques secondes après chaque photo -->
-        <TextView
+        <ImageView
             android:id="@+id/rotateButton"
             android:layout_width="56dp"
             android:layout_height="56dp"
             android:layout_gravity="bottom|end"
             android:layout_marginEnd="16dp"
             android:layout_marginBottom="16dp"
-            android:background="@drawable/round_button_bg"
-            android:contentDescription="Pivoter la photo"
-            android:gravity="center"
-            android:text="↻"
-            android:textColor="#FFFFFF"
-            android:textSize="28sp"
+            android:contentDescription="@string/cd_rotate"
+            android:src="@drawable/ic_rotate_right"
             android:visibility="gone" />
 
-        <!-- Bandeau pochette ou reprise d'une vue -->
+        <!-- Bandeau pochette ou reprise d'une vue : icône, texte court, croix -->
         <LinearLayout
             android:id="@+id/coverBanner"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_gravity="bottom|center_horizontal"
-            android:layout_marginBottom="12dp"
-            android:background="@drawable/pill_bg"
+            android:layout_marginBottom="16dp"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:paddingHorizontal="14dp"
-            android:paddingVertical="8dp"
+            android:paddingStart="12dp"
             android:visibility="gone">
+
+            <ImageView
+                android:id="@+id/bannerIcon"
+                android:layout_width="24dp"
+                android:layout_height="24dp"
+                android:importantForAccessibility="no"
+                android:src="@drawable/ic_add_photo_alternate" />
 
             <TextView
                 android:id="@+id/bannerText"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Photographie la pochette"
+                android:layout_marginStart="10dp"
                 android:textColor="#FFFFFF"
                 android:textSize="14sp" />
 
-            <TextView
+            <ImageView
                 android:id="@+id/coverSkip"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="14dp"
-                android:background="@drawable/btn_bg"
-                android:paddingHorizontal="12dp"
-                android:paddingVertical="6dp"
-                android:text="Passer"
-                android:textColor="#FFB74D"
-                android:textSize="14sp"
-                android:textStyle="bold" />
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:layout_marginStart="10dp"
+                android:contentDescription="@string/cd_close"
+                android:src="@drawable/ic_close" />
         </LinearLayout>
     </FrameLayout>
 
-    <!-- Profils + déclencheur -->
+    <!-- Bague, profils, état, déclencheur -->
     <LinearLayout
         android:id="@+id/controls"
         android:layout_width="match_parent"
@@ -178,7 +189,7 @@
             android:id="@+id/profileScroll"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:paddingTop="10dp"
+            android:paddingTop="6dp"
             android:scrollbars="none">
 
             <LinearLayout
@@ -196,9 +207,9 @@
             android:layout_height="wrap_content"
             android:gravity="center"
             android:paddingHorizontal="16dp"
-            android:paddingTop="8dp"
-            android:textColor="#FFB74D"
-            android:textSize="13sp"
+            android:paddingTop="10dp"
+            android:textColor="#E1A25B"
+            android:textSize="12sp"
             android:visibility="gone" />
 
         <FrameLayout
@@ -211,9 +222,8 @@
                 android:layout_height="56dp"
                 android:layout_gravity="start|center_vertical"
                 android:layout_marginStart="32dp"
-                android:background="@drawable/thumb_bg"
                 android:clipToOutline="true"
-                android:contentDescription="Dernière photo"
+                android:contentDescription="@string/cd_last_photo"
                 android:scaleType="centerCrop" />
 
             <View
@@ -221,24 +231,17 @@
                 android:layout_width="80dp"
                 android:layout_height="80dp"
                 android:layout_gravity="center"
-                android:background="@drawable/shutter_bg"
                 android:clickable="true"
-                android:contentDescription="Déclencheur"
+                android:contentDescription="@string/cd_shutter"
                 android:focusable="true" />
 
-            <TextView
+            <ImageView
                 android:id="@+id/modeButton"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
+                android:layout_width="56dp"
+                android:layout_height="56dp"
                 android:layout_gravity="end|center_vertical"
-                android:layout_marginEnd="20dp"
-                android:background="@drawable/btn_bg"
-                android:gravity="center"
-                android:minWidth="76dp"
-                android:paddingHorizontal="12dp"
-                android:paddingVertical="10dp"
-                android:textColor="#FFFFFF"
-                android:textSize="13sp" />
+                android:layout_marginEnd="32dp"
+                android:contentDescription="@string/cd_mode" />
         </FrameLayout>
     </LinearLayout>
 
@@ -248,7 +251,7 @@
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
-        android:background="#111111"
+        android:background="#0B0B0B"
         android:orientation="vertical"
         android:visibility="gone">
 
@@ -272,41 +275,31 @@
             android:orientation="horizontal"
             android:padding="12dp">
 
-            <TextView
+            <ImageView
                 android:id="@+id/btnDelete"
                 android:layout_width="0dp"
-                android:layout_height="wrap_content"
+                android:layout_height="48dp"
                 android:layout_marginEnd="8dp"
                 android:layout_weight="1"
-                android:background="@drawable/btn_bg"
-                android:gravity="center"
-                android:padding="12dp"
-                android:text="Supprimer"
-                android:textColor="#FF8A80" />
+                android:contentDescription="@string/cd_delete"
+                android:src="@drawable/ic_delete" />
 
-            <TextView
+            <ImageView
                 android:id="@+id/btnCancel"
                 android:layout_width="0dp"
-                android:layout_height="wrap_content"
+                android:layout_height="48dp"
                 android:layout_marginEnd="8dp"
                 android:layout_weight="1"
-                android:background="@drawable/btn_bg"
-                android:gravity="center"
-                android:padding="12dp"
-                android:text="Annuler"
-                android:textColor="#FFFFFF" />
+                android:contentDescription="@string/cd_cancel"
+                android:src="@drawable/ic_close" />
 
-            <TextView
+            <ImageView
                 android:id="@+id/btnSave"
                 android:layout_width="0dp"
-                android:layout_height="wrap_content"
+                android:layout_height="48dp"
                 android:layout_weight="1"
-                android:background="@drawable/btn_primary_bg"
-                android:gravity="center"
-                android:padding="12dp"
-                android:text="Enregistrer"
-                android:textColor="#000000"
-                android:textStyle="bold" />
+                android:contentDescription="@string/cd_save"
+                android:src="@drawable/ic_check" />
         </LinearLayout>
     </LinearLayout>
 </LinearLayout>

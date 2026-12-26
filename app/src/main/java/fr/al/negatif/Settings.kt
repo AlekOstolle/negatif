@@ -3,11 +3,12 @@ package fr.al.negatif
 import android.content.Context
 import org.json.JSONObject
 
-enum class TriggerMode(val short: String, val label: String) {
-    MANUAL("Manuel", "Manuel : le bouton déclenche"),
-    INTERVAL("Minuteur", "Toutes les X secondes"),
-    SHARP("Auto net", "À chaque nouvelle image nette détectée"),
-    VOICE("Voix", "Quand on dit « top »");
+/** Modes de déclenchement : icône et nom (ressources traduites). */
+enum class TriggerMode(val icon: Int, val title: Int) {
+    MANUAL(R.drawable.ic_touch_app, R.string.mode_manual),
+    INTERVAL(R.drawable.ic_timer, R.string.mode_interval),
+    SHARP(R.drawable.ic_center_focus_strong, R.string.mode_sharp),
+    VOICE(R.drawable.ic_mic, R.string.mode_voice);
 
     fun next(): TriggerMode = entries[(ordinal + 1) % entries.size]
 }
@@ -87,17 +88,15 @@ class Settings(context: Context) {
             prefs.edit().putInt(K_EXP_COMP, field).apply()
         }
 
-    /** Direction artistique à l'essai. */
-    var look: Look = runCatching {
-        Look.valueOf(prefs.getString(K_LOOK, null) ?: Look.CLASSIC.name)
-    }.getOrDefault(Look.CLASSIC)
+    /** Le conseil « touche encore le profil pour le modifier » n'est montré qu'une fois. */
+    var editHintShown: Boolean = prefs.getBoolean(K_EDIT_HINT, false)
         set(value) {
             field = value
-            prefs.edit().putString(K_LOOK, value.name).apply()
+            prefs.edit().putBoolean(K_EDIT_HINT, value).apply()
         }
 
     private companion object {
-        const val K_LOOK = "look"
+        const val K_EDIT_HINT = "edit_hint_shown"
         const val K_EXPOSURE = "exposure_lock"
         const val K_EXP_COMP = "exposure_comp"
         const val K_ROTATION = "rotation"
