@@ -4,7 +4,7 @@ import android.content.Context
 import org.json.JSONArray
 import java.util.UUID
 
-/** Profils fixes + profils perso (sauvegardés), profil actif et option "garder l'original". */
+/** Profils fixes + profils perso (sauvegardés) et profil actif. */
 class ProfileStore(context: Context) {
 
     private val prefs = context.getSharedPreferences("negatif", Context.MODE_PRIVATE)
@@ -15,18 +15,13 @@ class ProfileStore(context: Context) {
     var selectedId: String = prefs.getString(KEY_SELECTED, null) ?: Presets.DEFAULT_ID
         private set
 
-    var saveOriginal: Boolean = prefs.getBoolean(KEY_ORIGINAL, false)
-        set(value) {
-            field = value
-            prefs.edit().putBoolean(KEY_ORIGINAL, value).apply()
-        }
-
     init {
         val raw = prefs.getString(KEY_PROFILES, null)
         if (raw == null) {
-            // Premier lancement : 3 emplacements perso, partant du profil "Couleur".
-            val color = presets.first { it.id == "p_color" }
-            for (i in 1..3) customs += color.copyAs(newId(), "Perso $i", false)
+            // Premier lancement : 3 emplacements perso (le maximum de la version gratuite),
+            // partant du profil "Inversé", à calibrer avec la pipette et l'auto.
+            val start = presets.first { it.id == Presets.DEFAULT_ID }
+            for (i in 1..FREE_CUSTOM_PROFILES) customs += start.copyAs(newId(), "Perso $i", false)
             saveProfiles()
         } else {
             runCatching {
@@ -55,9 +50,11 @@ class ProfileStore(context: Context) {
 
     fun newId(): String = "c_" + UUID.randomUUID().toString().take(8)
 
-    private companion object {
-        const val KEY_PROFILES = "profiles"
-        const val KEY_SELECTED = "selected"
-        const val KEY_ORIGINAL = "save_original"
+    companion object {
+        /** Profils perso autorisés sans Pro. */
+        const val FREE_CUSTOM_PROFILES = 3
+
+        private const val KEY_PROFILES = "profiles"
+        private const val KEY_SELECTED = "selected"
     }
 }

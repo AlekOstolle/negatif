@@ -1,0 +1,164 @@
+package fr.al.negatif
+
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import java.text.Normalizer
+
+/**
+ * Écoute en continu et appelle [onTrigger] quand on dit « top ».
+ * Reconnaissance sur l'appareil si le français est installé, sinon celle de Google en ligne.
+ */
+class VoiceTrigger(
+    private val context: Context,
+    private val onTrigger: () -> Unit,
+    private val onFatal: (String) -> Unit,
+) {
+    private val handler = Handler(Looper.getMainLooper())
+    private var recognizer: SpeechRecognizer? = null
+    private var onDevice = false
+    private var running = false
+    private var lastFire = 0L
+
+    fun start() {
+        if (running) return
+        val local = SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
+        if (!local && !SpeechRecognizer.isRecognitionAvailable(context)) {
+            onFatal("Reconnaissance vocale indisponible sur ce téléphone")
+            return
+        }
+        running = true
+        ensureRecognizer(preferOnDevice = true)
+        listen()
+    }
+
+    fun stop() {
+        running = false
+        handler.removeCallbacksAndMessages(null)
+        recognizer?.cancel()
+    }
+
+    fun destroy() {
+        stop()
+        recognizer?.destroy()
+        recognizer = null
+    }
+
+    private fun ensureRecognizer(preferOnDevice: Boolean) {
+        if (recognizer != null) return
+        onDevice = preferOnDevice && SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
+        val r = if (onDevice) {
+            SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
+        } else {
+            SpeechRecognizer.createSpeechRecognizer(context)
+        }
+        r.setRecognitionListener(listener)
+        recognizer = r
+    }
+
+    private fun switchToCloud() {
+        recognizer?.destroy()
+        recognizer = null
+        ensureRecognizer(preferOnDevice = false)
+    }
+
+    private fun listen() {
+        if (!running) return
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "fr-FR")
+            .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+            .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
+            .putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
+        try {
+            recognizer?.startListening(intent)
+        } catch (e: Exception) {
+            restart(800)
+        }
+    }
+
+    private fun restart(delayMs: Long) {
+        handler.removeCallbacksAndMessages(null)
+        handler.postDelayed({
+            if (running) {
+                recognizer?.cancel()
+                listen()
+            }
+        }, delayMs)
+    }
+
+    private val listener = object : RecognitionListener {
+        override fun onReadyForSpeech(params: Bundle?) {}
+        override fun onBeginningOfSpeech() {}
+        override fun onRmsChanged(rmsdB: Float) {}
+        override fun onBufferReceived(buffer: ByteArray?) {}
+        override fun onEndOfSpeech() {}
+        override fun onEvent(eventType: Int, params: Bundle?) {}
+
+        override fun onPartialResults(partialResults: Bundle?) {
+            if (matches(partialResults)) fire()
+        }
+
+        override fun onResults(results: Bundle?) {
+            if (matches(results)) fire() else restart(50)
+        }
+
+        override fun onError(error: Int) {
+            if (!running) return
+            when (error) {
+                SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> {
+                    stop()
+                    onFatal("Micro non autorisé")
+                }
+                SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED,
+                SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE -> {
+                    if (onDevice) {
+                        switchToCloud()
+                        restart(100)
+                    } else {
+                        stop()
+                        onFatal("Le français n'est pas disponible pour la reconnaissance vocale")
+                    }
+                }
+                SpeechRecognizer.ERROR_RECOGNIZER_BUSY,
+                SpeechRecognizer.ERROR_CLIENT -> restart(600)
+                SpeechRecognizer.ERROR_NETWORK,
+                SpeechRecognizer.ERROR_NETWORK_TIMEOUT,
+                SpeechRecognizer.ERROR_SERVER -> restart(1500)
+                else -> restart(100) // silence, rien compris : on relance
+            }
+        }
+    }
+
+    private fun fire() {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastFire > 1200) {
+            lastFire = now
+            onTrigger()
+        }
+        restart(200)
+    }
+
+    private fun matches(b: Bundle?): Boolean {
+        val phrases = b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION) ?: return false
+        return phrases.any { phrase -> normalize(phrase).split(NON_LETTERS).any { it in KEYWORDS } }
+    }
+
+    private fun normalize(s: String): String =
+        Normalizer.normalize(s.lowercase(), Normalizer.Form.NFD).replace(ACCENTS, "")
+
+    private companion object {
+        val NON_LETTERS = Regex("[^a-z]+")
+        val ACCENTS = Regex("\\p{Mn}+")
+
+        /** « top » et ce que la reconnaissance en fait parfois. */
+        val KEYWORDS = setOf("top", "tops", "tope", "topes", "toppe", "taupe", "taupes")
+    }
+}

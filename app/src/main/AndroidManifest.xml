@@ -6,6 +6,15 @@
         android:required="true" />
 
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- Commande vocale « top » -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+
+    <!-- Nécessaire pour trouver le service de reconnaissance vocale (Android 11+) -->
+    <queries>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+    </queries>
 
     <application
         android:allowBackup="true"

@@ -121,17 +121,6 @@ object Presets {
             wb = Wb.AUTO
         },
         Profile(DEFAULT_ID, "Inversé", true),
-        Profile("p_bw", "N&B", true).apply {
-            saturation = 0f
-            contrast = 1.2f
-        },
-        // Point de départ générique pour la couleur (C-41) : compense un masque orange "moyen".
-        // Pour des couleurs justes : profil perso + Pipette sur le bord du film + Auto.
-        Profile("p_color", "Couleur", true).apply {
-            base = floatArrayOf(0.92f, 0.60f, 0.38f)
-            hi = floatArrayOf(0.85f, 0.85f, 0.85f)
-            contrast = 1.1f
-        },
     )
 }
 

@@ -10,15 +10,40 @@ android {
         applicationId = "fr.al.negatif"
         minSdk = 31
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0"
+        // Chaque build GitHub a un numéro plus grand que le précédent (obligatoire pour Google Play).
+        versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()?.let { 100 + it } ?: 6
+        versionName = "1.5"
+    }
+
+    signingConfigs {
+        // Clé fixe incluse dans le projet : chaque build (GitHub ou Android Studio)
+        // a la même signature, donc les mises à jour s'installent par-dessus sans tout perdre.
+        getByName("debug") {
+            storeFile = file("debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+        // Clé d'envoi Google Play : fournie par le workflow de publication (secrets GitHub),
+        // jamais rangée dans le dépôt.
+        create("upload") {
+            System.getenv("NEGATIF_UPLOAD_KEYSTORE")?.let { path ->
+                storeFile = file(path)
+                storePassword = System.getenv("NEGATIF_UPLOAD_PASSWORD")
+                keyAlias = System.getenv("NEGATIF_UPLOAD_ALIAS") ?: "upload"
+                keyPassword = System.getenv("NEGATIF_UPLOAD_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
-            // Signé avec la clé debug pour pouvoir l'installer directement.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (System.getenv("NEGATIF_UPLOAD_KEYSTORE") != null) {
+                signingConfigs.getByName("upload")
+            } else {
+                signingConfigs.getByName("debug")
+            }
         }
     }
 
@@ -36,4 +61,6 @@ dependencies {
     implementation("androidx.camera:camera-camera2:$camerax")
     implementation("androidx.camera:camera-lifecycle:$camerax")
     implementation("androidx.camera:camera-view:$camerax")
+    // Achat unique de la version Pro
+    implementation("com.android.billingclient:billing:9.2.1")
 }
