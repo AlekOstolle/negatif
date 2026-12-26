@@ -45,13 +45,14 @@ abstract class SkinDrawable : Drawable() {
 }
 
 /**
- * Reichenbach : bouton carré qui se remplit par le bas quand on appuie (ou quand il est choisi).
- * Un appui bref finit de monter avant de redescendre, pour qu'on voie toujours le remplissage.
+ * Bouton carré. [animated] (profils seulement) : il se remplit par le bas quand on appuie ou qu'il est
+ * choisi, et un appui bref finit de monter avant de redescendre. Sinon le fond change d'un coup.
  */
 class FillDrawable(
     private val base: Int,
     private val pressFill: Int,
     private val chosenFill: Int,
+    private val animated: Boolean = false,
 ) : SkinDrawable() {
 
     private var from = 0f
@@ -71,6 +72,13 @@ class FillDrawable(
     override fun changed() {
         if (chosen) color = chosenFill else if (pressed) color = pressFill
         val target = if (pressed || chosen) 1f else 0f
+        if (!animated) {
+            from = target
+            to = target
+            dur = 0L
+            drainAfter = false
+            return
+        }
         val now = SystemClock.uptimeMillis()
         val cur = value(now)
         if (target == to) {

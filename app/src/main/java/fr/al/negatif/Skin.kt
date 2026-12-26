@@ -52,9 +52,9 @@ object Fonts {
 }
 
 /**
- * Habillage unique de l'appli : noir et or, boutons carrés qui se remplissent par le bas,
- * Plus Jakarta Sans + Instrument Serif pour les titres, JetBrains Mono en capitales pour les libellés.
- * Jamais de bouton à contour seul.
+ * Habillage unique de l'appli : noir et or, boutons carrés à réaction immédiate (seuls les profils
+ * se remplissent par le bas), Plus Jakarta Sans + Instrument Serif pour les titres, JetBrains Mono
+ * en capitales pour les libellés. Jamais de bouton à contour seul.
  */
 class Skin(private val ctx: Context) {
 
@@ -83,9 +83,7 @@ class Skin(private val ctx: Context) {
     private val monoFace by lazy { Fonts.mono(ctx) }
     private val monoBoldFace by lazy { Fonts.monoBold(ctx) }
 
-    val ringFace: Typeface get() = monoFace
-
-    /** Couleurs d'un texte ou d'une icône posé sur un bouton qui se remplit. */
+    /** Couleurs d'un texte ou d'une icône posé sur un bouton (normal, appuyé, choisi). */
     fun states(normal: Int, pressed: Int = onGold, chosen: Int = onGold): ColorStateList = ColorStateList(
         arrayOf(
             intArrayOf(-android.R.attr.state_enabled),
@@ -142,7 +140,7 @@ class Skin(private val ctx: Context) {
         v.textSize = 12f
         v.isAllCaps = true
         v.letterSpacing = 0.06f
-        v.background = FillDrawable(0x14FFFFFF, 0xFFFFFFFF.toInt(), gold)
+        v.background = FillDrawable(0x14FFFFFF, 0xFFFFFFFF.toInt(), gold, animated = true)
         val c = states(text)
         v.setTextColor(c)
         v.compoundDrawableTintList = c
@@ -162,8 +160,8 @@ class Skin(private val ctx: Context) {
         v.setTextColor(states(text))
     }
 
-    /** Tuile icône + petit libellé (menus). */
-    fun tile(box: View, icon: ImageView, caption: TextView) {
+    /** Tuile icône + petit libellé (menus, réglages) ; [lock] = cadenas or des fonctions Pro. */
+    fun tile(box: View, icon: ImageView, caption: TextView, lock: ImageView? = null) {
         box.background = FillDrawable(0x14FFFFFF, 0xFFFFFFFF.toInt(), gold)
         val c = states(text)
         icon.imageTintList = c
@@ -173,6 +171,21 @@ class Skin(private val ctx: Context) {
         label(caption, 10f)
         caption.letterSpacing = 0.04f
         caption.gravity = Gravity.CENTER
+        lock?.let {
+            it.imageTintList = states(gold)
+            it.isDuplicateParentStateEnabled = true
+        }
+    }
+
+    /** Fond transparent qui s'éclaire tout de suite sous le doigt (vignettes, boutons de dialogue). */
+    fun press(v: View) {
+        v.background = FillDrawable(0x00000000, 0x33FFFFFF, 0x33FFFFFF)
+    }
+
+    /** Titre de section dans un menu : mono en capitales, discret. */
+    fun section(v: TextView) {
+        label(v, 11f)
+        v.setTextColor(muted)
     }
 
     /** Petite étiquette posée sur l'aperçu (zoom, messages, bandeau). */
@@ -187,11 +200,24 @@ class Skin(private val ctx: Context) {
     /** Déclencheur : disque or et trait continu autour. */
     fun shutter(): Drawable = ShutterDrawable(gold, goldDark, density)
 
-    /** Icône de mode avec un petit cadenas (fonction Pro). */
-    fun withLock(icon: Drawable, lock: Drawable): Drawable = LayerDrawable(arrayOf(icon, lock)).apply {
-        val s = dpi(12f)
-        setLayerSize(1, s, s)
-        setLayerGravity(1, Gravity.BOTTOM or Gravity.END)
+    /**
+     * Icône de bouton, avec un petit cadenas or si c'est réservé à Pro. Les teintes sont posées sur
+     * chaque calque (l'icône suit l'appui, le cadenas reste or), donc pas de teinte sur l'ImageView.
+     */
+    fun lockedIcon(v: ImageView, icon: Drawable, lock: Drawable?) {
+        if (lock == null) {
+            v.imageTintList = states(text)
+            v.setImageDrawable(icon)
+            return
+        }
+        v.imageTintList = null
+        icon.setTintList(states(text))
+        lock.setTintList(states(gold))
+        v.setImageDrawable(LayerDrawable(arrayOf(icon, lock)).apply {
+            val s = dpi(13f)
+            setLayerSize(1, s, s)
+            setLayerGravity(1, Gravity.BOTTOM or Gravity.END)
+        })
     }
 
     // ------------------------------------------------------------ textes
@@ -335,12 +361,15 @@ class Skin(private val ctx: Context) {
                 b.letterSpacing = 0.08f
                 b.textSize = 12.5f
                 b.setTextColor(if (which == DialogInterface.BUTTON_POSITIVE) gold else muted)
+                b.stateListAnimator = null
+                press(b)
             }
         }
         d.listView?.let { styleList(it) }
     }
 
     private fun styleList(list: ListView) {
+        list.selector = FillDrawable(0x00000000, 0x33FFFFFF, 0x33FFFFFF)
         fun style(v: View) {
             (v as? TextView)?.let {
                 it.typeface = bodyFace

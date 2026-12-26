@@ -17,11 +17,6 @@ class Series(
     /** Rotation (0, 90, 180, 270) et miroir appliqués aux prochaines vues. */
     var rotation: Int = 0,
     var mirror: Boolean = false,
-    /** Histogramme R, V, B cumulé des négatifs de la série (3 x 256), pour caler les couleurs. */
-    var rollHist: IntArray? = null,
-    var rollFrames: Int = 0,
-    /** Profil créé par « Caler les couleurs sur la pellicule ». */
-    var rollProfileId: String? = null,
     /** Exposition bloquée pour cette série (null = automatique). */
     var exposure: ExposureLock? = null,
     /** Retouches par numéro de vue (cadre, redressement, profil), appliquées aux négatifs. */
@@ -38,9 +33,6 @@ class Series(
         put("profileId", profileId ?: "")
         put("rotation", rotation)
         put("mirror", mirror)
-        put("rollFrames", rollFrames)
-        put("rollProfileId", rollProfileId ?: "")
-        rollHist?.let { h -> put("rollHist", JSONArray().also { a -> h.forEach { a.put(it) } }) }
         exposure?.let { put("exposure", it.toJson()) }
         if (edits.isNotEmpty()) {
             put("edits", JSONObject().also { o -> edits.forEach { (k, v) -> o.put(k.toString(), v.toJson()) } })
@@ -57,11 +49,6 @@ class Series(
             profileId = o.optString("profileId", "").ifEmpty { null },
             rotation = o.optInt("rotation", 0),
             mirror = o.optBoolean("mirror", false),
-            rollHist = o.optJSONArray("rollHist")?.let { a ->
-                if (a.length() == 768) IntArray(768) { a.optInt(it, 0) } else null
-            },
-            rollFrames = o.optInt("rollFrames", 0),
-            rollProfileId = o.optString("rollProfileId", "").ifEmpty { null },
             exposure = ExposureLock.fromJson(o.optJSONObject("exposure")),
             edits = readEdits(o.optJSONObject("edits")),
         )

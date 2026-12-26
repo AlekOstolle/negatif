@@ -138,7 +138,7 @@ object EditRender {
      * Cadre de la vue détecté sur un négatif redressé (petite copie, coins vides en blanc comme
      * la table lumineuse), marge comprise ; null si aucune vue n'est trouvée.
      */
-    fun detectCrop(negative: Bitmap, angle: Float, marginPct: Float): FloatArray? {
+    fun detectCrop(negative: Bitmap, angle: Float, marginPct: Float, ratio: Float = 0f): FloatArray? {
         val w = negative.width
         val h = negative.height
         val s = min(1f, 480f / max(w, h))
@@ -157,6 +157,6 @@ object EditRender {
             val c = px[i]
             (Color.red(c) * 77 + Color.green(c) * 150 + Color.blue(c) * 29) shr 8
         }
-        return AutoCrop.detect(lum, sw, sh)?.let { CropMath.clamp(AutoCrop.withMargin(it, marginPct)) }
+        return AutoCrop.detect(lum, sw, sh, ratio)?.let { CropMath.clamp(AutoCrop.withMargin(it, marginPct)) }
     }
 }

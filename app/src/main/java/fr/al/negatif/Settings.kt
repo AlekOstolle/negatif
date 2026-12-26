@@ -3,14 +3,24 @@ package fr.al.negatif
 import android.content.Context
 import org.json.JSONObject
 
-/** Modes de déclenchement : icône et nom (ressources traduites). */
-enum class TriggerMode(val icon: Int, val title: Int) {
-    MANUAL(R.drawable.ic_touch_app, R.string.mode_manual),
-    INTERVAL(R.drawable.ic_timer, R.string.mode_interval),
-    SHARP(R.drawable.ic_center_focus_strong, R.string.mode_sharp),
-    VOICE(R.drawable.ic_mic, R.string.mode_voice);
+/** Modes de déclenchement : icône, nom court et phrase qui dit ce qu'il fait (ressources traduites). */
+enum class TriggerMode(val icon: Int, val title: Int, val hint: Int) {
+    MANUAL(R.drawable.ic_touch_app, R.string.mode_manual, R.string.mode_manual_hint),
+    INTERVAL(R.drawable.ic_timer, R.string.mode_interval, R.string.mode_interval_hint),
+    SHARP(R.drawable.ic_center_focus_strong, R.string.mode_sharp, R.string.mode_sharp_hint),
+    VOICE(R.drawable.ic_mic, R.string.mode_voice, R.string.mode_voice_hint);
 
     fun next(): TriggerMode = entries[(ordinal + 1) % entries.size]
+}
+
+/** Format du film : libellé et proportions de la vue (grand côté / petit côté), 0 = détection libre. */
+enum class FilmFormat(val label: String, val ratio: Float) {
+    AUTO("", 0f),
+    F135("24×36", 1.5f),
+    HALF("18×24", 24f / 18f),
+    F645("6×4,5", 56f / 41.5f),
+    F66("6×6", 1f),
+    F67("6×7", 69f / 56f),
 }
 
 /** Réglages de l'appli, sauvegardés à chaque changement. */
@@ -88,6 +98,44 @@ class Settings(context: Context) {
             prefs.edit().putInt(K_EXP_COMP, field).apply()
         }
 
+    /** Format du film, pour aider le recadrage automatique. */
+    var format: FilmFormat = runCatching {
+        FilmFormat.valueOf(prefs.getString(K_FORMAT, null) ?: FilmFormat.AUTO.name)
+    }.getOrDefault(FilmFormat.AUTO)
+        set(value) {
+            field = value
+            prefs.edit().putString(K_FORMAT, value.name).apply()
+        }
+
+    /** Son du déclencheur. */
+    var shutterSound: Boolean = prefs.getBoolean(K_SOUND, true)
+        set(value) {
+            field = value
+            prefs.edit().putBoolean(K_SOUND, value).apply()
+        }
+
+    /** Niveau à bulle sur l'aperçu (Pro). */
+    var level: Boolean = prefs.getBoolean(K_LEVEL, false)
+        set(value) {
+            field = value
+            prefs.edit().putBoolean(K_LEVEL, value).apply()
+        }
+
+    /** Position de référence du niveau (gravité normalisée), calée sur la table lumineuse ; null = à plat. */
+    var levelRef: FloatArray? = prefs.getString(K_LEVEL_REF, null)?.split(",")?.mapNotNull { it.toFloatOrNull() }
+        ?.takeIf { it.size == 3 }?.toFloatArray()
+        set(value) {
+            field = value
+            prefs.edit().putString(K_LEVEL_REF, value?.joinToString(",")).apply()
+        }
+
+    /** Qualité JPEG des photos enregistrées (80 à 100). */
+    var jpegQuality: Int = prefs.getInt(K_QUALITY, 95)
+        set(value) {
+            field = value.coerceIn(80, 100)
+            prefs.edit().putInt(K_QUALITY, field).apply()
+        }
+
     /** Le conseil « touche encore le profil pour le modifier » n'est montré qu'une fois. */
     var editHintShown: Boolean = prefs.getBoolean(K_EDIT_HINT, false)
         set(value) {
@@ -96,6 +144,11 @@ class Settings(context: Context) {
         }
 
     private companion object {
+        const val K_FORMAT = "film_format"
+        const val K_SOUND = "shutter_sound"
+        const val K_LEVEL = "level"
+        const val K_LEVEL_REF = "level_ref"
+        const val K_QUALITY = "jpeg_quality"
         const val K_EDIT_HINT = "edit_hint_shown"
         const val K_EXPOSURE = "exposure_lock"
         const val K_EXP_COMP = "exposure_comp"

@@ -18,6 +18,10 @@ import kotlin.math.sqrt
 /** Lecture et écriture des photos de l'appli dans la galerie (MediaStore). */
 object Media {
 
+    /** Qualité JPEG des fichiers écrits (réglage), lue par les threads de fond. */
+    @Volatile
+    var quality = 95
+
     enum class Kind { FRAME, NEGATIVE, COVER, SHEET, OTHER }
 
     /** Un fichier d'une série ; index = numéro de vue (0 pour la pochette et la planche). */
@@ -98,7 +102,7 @@ object Media {
         val uri = resolver.insert(collection(), values) ?: throw IOException("MediaStore a refusé le fichier")
         try {
             val stream = resolver.openOutputStream(uri) ?: throw IOException("Impossible d'écrire $name")
-            stream.use { bitmap.compress(Bitmap.CompressFormat.JPEG, 95, it) }
+            stream.use { bitmap.compress(Bitmap.CompressFormat.JPEG, quality, it) }
             values.clear()
             values.put(MediaStore.MediaColumns.IS_PENDING, 0)
             resolver.update(uri, values, null, null)
@@ -112,7 +116,7 @@ object Media {
     /** Réécrit un fichier existant de l'appli. */
     fun overwrite(context: Context, uri: Uri, bitmap: Bitmap) {
         val stream = context.contentResolver.openOutputStream(uri, "wt") ?: throw IOException("Impossible de réécrire la photo")
-        stream.use { bitmap.compress(Bitmap.CompressFormat.JPEG, 95, it) }
+        stream.use { bitmap.compress(Bitmap.CompressFormat.JPEG, quality, it) }
     }
 
     /**
