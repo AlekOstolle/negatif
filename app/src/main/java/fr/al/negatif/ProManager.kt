@@ -116,7 +116,7 @@ class ProManager(
         val details = productDetails ?: return false
         val offer = details.oneTimePurchaseOfferDetailsList?.firstOrNull()
         val builder = BillingFlowParams.ProductDetailsParams.newBuilder().setProductDetails(details)
-        if (offer != null) builder.setOfferToken(offer.offerToken)
+        offer?.offerToken?.let { builder.setOfferToken(it) }
         val flow = BillingFlowParams.newBuilder()
             .setProductDetailsParamsList(listOf(builder.build()))
             .build()
