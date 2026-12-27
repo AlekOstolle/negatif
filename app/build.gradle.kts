@@ -11,8 +11,8 @@ android {
         minSdk = 31
         targetSdk = 36
         // Chaque build GitHub a un numéro plus grand que le précédent (obligatoire pour Google Play).
-        versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()?.let { 100 + it } ?: 10
-        versionName = "1.9"
+        versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()?.let { 100 + it } ?: 12
+        versionName = "1.11"
     }
 
     signingConfigs {

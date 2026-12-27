@@ -3,13 +3,16 @@ package fr.al.negatif
 import android.Manifest
 import android.app.Dialog
 import android.content.ActivityNotFoundException
+import android.content.ContentValues
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
+import android.graphics.ImageFormat
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Rect
@@ -25,6 +28,7 @@ import android.hardware.camera2.CameraMetadata
 import android.hardware.camera2.CaptureRequest
 import android.hardware.camera2.CaptureResult
 import android.hardware.camera2.TotalCaptureResult
+import android.media.ExifInterface
 import android.media.MediaActionSound
 import android.net.Uri
 import android.os.Build
@@ -33,6 +37,7 @@ import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.provider.MediaStore
 import android.text.Editable
 import android.text.InputType
 import android.text.SpannableString
@@ -85,11 +90,14 @@ import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import java.io.File
+import java.io.IOException
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 import kotlin.math.asin
 import kotlin.math.ceil
@@ -123,7 +131,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var bannerText: TextView
     private lateinit var bannerAction: ImageView
     private lateinit var rotateButton: ImageView
-    private lateinit var sheetButton: ImageView
     private lateinit var seriesButton: TextView
     private lateinit var settingsButton: ImageView
     private lateinit var controls: LinearLayout
@@ -138,6 +145,8 @@ class MainActivity : AppCompatActivity() {
 
     private var camera: Camera? = null
     private var imageCapture: ImageCapture? = null
+    private var rawSupported: Boolean? = null // null = pas encore su (caméra pas ouverte)
+    private var boundRaw = false // la caméra est ouverte en RAW + JPEG
     private var hasAnalysis = false
     private val ioExecutor: ExecutorService = Executors.newSingleThreadExecutor()
     private val analysisExecutor: ExecutorService = Executors.newSingleThreadExecutor()
@@ -221,7 +230,6 @@ class MainActivity : AppCompatActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         store = ProfileStore(this)
         settings = Settings(this)
-        Media.quality = settings.jpegQuality
         skin = Skin(this)
         seriesStore = SeriesStore(this)
         voice = VoiceTrigger(
@@ -247,7 +255,6 @@ class MainActivity : AppCompatActivity() {
         bannerText = findViewById(R.id.bannerText)
         bannerAction = findViewById(R.id.coverSkip)
         rotateButton = findViewById(R.id.rotateButton)
-        sheetButton = findViewById(R.id.sheetButton)
         seriesButton = findViewById(R.id.seriesButton)
         settingsButton = findViewById(R.id.settingsButton)
         controls = findViewById(R.id.controls)
@@ -304,7 +311,6 @@ class MainActivity : AppCompatActivity() {
             openSettings()
             true
         }
-        sheetButton.setOnClickListener { onSheetClick() }
         settingsButton.setOnClickListener { openSettings() }
         seriesButton.setOnClickListener { openSeriesMenu() }
         bannerAction.setOnClickListener { onBannerAction() }
@@ -324,6 +330,7 @@ class MainActivity : AppCompatActivity() {
 
         pro = ProManager(this) { onProChanged() }
         pro.start()
+        applyQuality()
 
         rebuildChips()
         applyFilter(store.selected())
@@ -389,8 +396,10 @@ class MainActivity : AppCompatActivity() {
     private fun applySkin() {
         root.setBackgroundColor(skin.bg)
         editorPanel.setBackgroundColor(skin.panel)
-        skin.icon(sheetButton)
         skin.row(seriesButton)
+        seriesButton.setCompoundDrawablesRelative(seriesIcon(), null, null, null)
+        seriesButton.compoundDrawableTintList = skin.states(skin.text)
+        seriesButton.compoundDrawablePadding = dp(10)
         skin.icon(settingsButton)
         skin.icon(modeButton)
         skin.status(statusLine)
@@ -443,7 +452,15 @@ class MainActivity : AppCompatActivity() {
                 val preview = previewBuilder.build()
                 preview.setSurfaceProvider(previewView.surfaceProvider)
 
-                val capture = ImageCapture.Builder()
+                // RAW (DNG) : seulement si le téléphone sait prendre RAW et JPEG ensemble.
+                if (rawSupported == null) {
+                    rawSupported = runCatching {
+                        val info = provider.getCameraInfo(CameraSelector.DEFAULT_BACK_CAMERA)
+                        ImageCapture.getImageCaptureCapabilities(info).supportedOutputFormats
+                            .contains(ImageCapture.OUTPUT_FORMAT_RAW_JPEG)
+                    }.getOrDefault(false)
+                }
+                fun buildCapture(raw: Boolean): ImageCapture = ImageCapture.Builder()
                     .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
                     .setResolutionSelector(
                         ResolutionSelector.Builder()
@@ -451,7 +468,10 @@ class MainActivity : AppCompatActivity() {
                             .setResolutionStrategy(ResolutionStrategy.HIGHEST_AVAILABLE_STRATEGY)
                             .build()
                     )
+                    .apply { if (raw) setOutputFormat(ImageCapture.OUTPUT_FORMAT_RAW_JPEG) }
                     .build()
+                val raw = wantRaw()
+                var capture = buildCapture(raw)
 
                 // Petite image (640x480) analysée en continu : détection d'image nette et aperçu du recadrage.
                 val analysis = ImageAnalysis.Builder()
@@ -471,15 +491,30 @@ class MainActivity : AppCompatActivity() {
                 analysis.setAnalyzer(analysisExecutor) { image -> analyze(image) }
 
                 provider.unbindAll()
+                var rawRefused = false
                 camera = try {
                     provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, preview, capture, analysis)
                         .also { hasAnalysis = true }
                 } catch (e: Exception) {
-                    // Combinaison refusée par l'appareil : on se passe de l'analyse.
                     provider.unbindAll()
-                    hasAnalysis = false
-                    provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, preview, capture)
+                    if (raw) {
+                        // RAW refusé avec l'analyse en direct : on garde l'analyse, photos en JPEG seul.
+                        rawRefused = true
+                        rawSupported = false
+                        capture = buildCapture(false)
+                    }
+                    try {
+                        provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, preview, capture, analysis)
+                            .also { hasAnalysis = true }
+                    } catch (e2: Exception) {
+                        // Combinaison refusée par l'appareil : on se passe de l'analyse.
+                        provider.unbindAll()
+                        hasAnalysis = false
+                        provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, preview, capture)
+                    }
                 }
+                boundRaw = raw && !rawRefused
+                if (rawRefused) toast(R.string.err_raw_combo)
                 imageCapture = capture
                 camera?.let { cam ->
                     val info = Camera2CameraInfo.from(cam.cameraInfo)
@@ -522,7 +557,7 @@ class MainActivity : AppCompatActivity() {
             builder.setCaptureRequestOption(CaptureRequest.CONTROL_AE_LOCK, true)
         }
         Camera2CameraControl.from(cam.cameraControl).setCaptureRequestOptions(builder.build())
-        if (lock == null) applyCompensation(settings.expComp)
+        if (lock == null) applyCompensation(expComp())
     }
 
     /** Correction d'exposition en mode automatique, en tiers d'IL. */
@@ -541,14 +576,26 @@ class MainActivity : AppCompatActivity() {
         val tr = timeRange
         val ir = isoRange
         return ExposureMath.effective(
-            lock.timeNs, lock.iso, settings.expComp - lock.comp,
+            lock.timeNs, lock.iso, expComp() - lock.comp,
             tr?.lower ?: 1_000L, tr?.upper ?: 1_000_000_000L,
             ir?.lower ?: 25, ir?.upper ?: 6400,
         )
     }
 
-    /** Exposition bloquée de la série en cours, sinon le réglage hors série. */
+    /** Pro acheté (faux tant que la boutique n'est pas prête). */
+    private fun proActive(): Boolean = ::pro.isInitialized && pro.isPro
+
+    /** Correction d'exposition (Pro). */
+    private fun expComp(): Int = if (proActive()) settings.expComp else 0
+
+    /** Qualité JPEG : réglable avec Pro, 95 sinon. */
+    private fun applyQuality() {
+        Media.quality = if (proActive()) settings.jpegQuality else 95
+    }
+
+    /** Exposition bloquée (Pro) de la série en cours, sinon le réglage hors série. */
     private fun currentExposure(): ExposureLock? {
+        if (!proActive()) return null
         val s = seriesStore.current()
         return if (s != null) s.exposure else settings.exposure
     }
@@ -566,6 +613,7 @@ class MainActivity : AppCompatActivity() {
 
     /** Fige l'exposition actuelle ; renvoie false si la caméra n'a pas encore de mesure. */
     private fun lockExposureNow(quiet: Boolean): Boolean {
+        if (!proActive()) return false
         if (camera == null) {
             if (!quiet) toast(R.string.err_camera)
             return false
@@ -1138,6 +1186,7 @@ class MainActivity : AppCompatActivity() {
         set: (Float) -> Unit,
         format: (Float) -> String,
         tint: Boolean = true,
+        locked: Boolean = false,
         onChange: () -> Unit,
     ): () -> Unit {
         val row = LinearLayout(this).apply {
@@ -1179,7 +1228,7 @@ class MainActivity : AppCompatActivity() {
             override fun onStartTrackingTouch(seekBar: SeekBar) {}
             override fun onStopTrackingTouch(seekBar: SeekBar) {}
         })
-        if (default != null) {
+        if (default != null && !locked) {
             img.setOnClickListener {
                 set(default)
                 refresh()
@@ -1187,6 +1236,20 @@ class MainActivity : AppCompatActivity() {
             }
         }
         refresh()
+        if (locked) {
+            // Réservé à Pro : curseur grisé, cadenas or à la place de la valeur, un appui ouvre l'offre.
+            bar.isEnabled = false
+            img.alpha = 0.45f
+            bar.alpha = 0.45f
+            value.text = ""
+            value.setCompoundDrawablesRelative(null, null, smallIcon(R.drawable.ic_lock, 14), null)
+            value.compoundDrawableTintList = android.content.res.ColorStateList.valueOf(skin.gold)
+            row.setOnClickListener { showProDialog() }
+            bar.setOnTouchListener { _, e ->
+                if (e.action == android.view.MotionEvent.ACTION_UP) showProDialog()
+                true
+            }
+        }
         parent.addView(row, fullWidth())
         return { refresh() }
     }
@@ -1371,49 +1434,6 @@ class MainActivity : AppCompatActivity() {
             settings.saveNegative = on
         })
 
-        // Qualité JPEG (toucher l'icône : 95)
-        iconSlider(box, drawable(R.drawable.ic_high_quality), R.string.cd_quality, 80f, 100f, 20, 95f,
-            { settings.jpegQuality.toFloat() }, {
-                settings.jpegQuality = it.roundToInt()
-                Media.quality = settings.jpegQuality
-            }, { "${it.roundToInt()}" }) {}
-
-        box.addView(divider())
-
-        // Exposition bloquée + correction
-        lateinit var expoSwitch: SwitchCompat
-        val expoRow = settingRow(R.drawable.ic_lock, R.string.set_lock_exposure, currentExposure() != null) { on ->
-            if (on == (currentExposure() != null)) return@settingRow
-            if (on) {
-                if (!lockExposureNow(quiet = true)) expoSwitch.isChecked = false
-            } else {
-                setExposure(null)
-            }
-        }
-        expoSwitch = expoRow.getChildAt(expoRow.childCount - 1) as SwitchCompat
-        box.addView(expoRow)
-        iconSlider(box, drawable(R.drawable.ic_exposure), R.string.cd_exposure_value, -2f, 2f, 12, 0f,
-            { settings.expComp / 3f }, { settings.expComp = (it * 3).roundToInt() },
-            { String.format(Locale.US, "%+.1f", it) }) { applyCameraOptions() }
-
-        // Niveau à bulle (Pro) : cadenas or dans le libellé tant que Pro n'est pas acheté
-        lateinit var levelSwitch: SwitchCompat
-        val levelRow = settingRow(R.drawable.ic_adjust, R.string.set_level, settings.level && pro.isPro) { on ->
-            if (on && !pro.isPro) {
-                levelSwitch.isChecked = false
-                showProDialog()
-                return@settingRow
-            }
-            settings.level = on
-            refreshLevel()
-        }
-        levelSwitch = levelRow.getChildAt(levelRow.childCount - 1) as SwitchCompat
-        fun refreshLevelLabel() {
-            levelSwitch.text = if (pro.isPro) getString(R.string.set_level) else withLock(getString(R.string.set_level))
-        }
-        refreshLevelLabel()
-        box.addView(levelRow)
-
         // Son du déclencheur (imposé dans certains pays)
         box.addView(settingRow(R.drawable.ic_volume_up, R.string.set_sound, soundOn()) { on ->
             settings.shutterSound = on
@@ -1423,8 +1443,83 @@ class MainActivity : AppCompatActivity() {
 
         box.addView(divider())
 
-        // Pro
-        if (pro.isPro) {
+        // ---- Pro : qualité, exposition bloquée et sa correction, niveau. Cadenas or tant que Pro n'est pas acheté.
+        val isPro = pro.isPro
+        box.addView(sectionTitle(R.string.set_pro_section).apply {
+            if (!isPro) {
+                setCompoundDrawablesRelative(smallIcon(R.drawable.ic_lock, 14), null, null, null)
+                compoundDrawableTintList = android.content.res.ColorStateList.valueOf(skin.gold)
+                compoundDrawablePadding = dp(6)
+                setTextColor(skin.gold)
+            }
+        }, fullWidth(top = 4))
+
+        // Qualité JPEG (toucher l'icône : 95)
+        iconSlider(box, drawable(R.drawable.ic_high_quality), R.string.cd_quality, 80f, 100f, 20, 95f,
+            { if (isPro) settings.jpegQuality.toFloat() else 95f }, {
+                settings.jpegQuality = it.roundToInt()
+                applyQuality()
+            }, { "${it.roundToInt()}" }, locked = !isPro) {}
+
+        // RAW (DNG) : négatif brut à côté de chaque photo ; petit message (lourd, téléphone compatible)
+        lateinit var rawSwitch: SwitchCompat
+        val rawRow = settingRow(R.drawable.ic_raw_on, R.string.set_raw, settings.raw && isPro && rawSupported != false) { on ->
+            if (on && !isPro) {
+                rawSwitch.isChecked = false
+                showProDialog()
+                return@settingRow
+            }
+            settings.raw = on
+        }
+        rawSwitch = rawRow.getChildAt(rawRow.childCount - 1) as SwitchCompat
+        if (!isPro) rawSwitch.text = withLock(getString(R.string.set_raw))
+        if (rawSupported == false) rawSwitch.isEnabled = false
+        box.addView(rawRow)
+        box.addView(helpText(getString(if (rawSupported == false) R.string.raw_unsupported else R.string.raw_hint)).apply {
+            setPadding(dp(38), 0, 0, dp(2))
+        }, fullWidth())
+
+        // Exposition bloquée + correction
+        lateinit var expoSwitch: SwitchCompat
+        val expoRow = settingRow(R.drawable.ic_keep, R.string.set_lock_exposure, currentExposure() != null) { on ->
+            if (!isPro) {
+                if (on) {
+                    expoSwitch.isChecked = false
+                    showProDialog()
+                }
+                return@settingRow
+            }
+            if (on == (currentExposure() != null)) return@settingRow
+            if (on) {
+                if (!lockExposureNow(quiet = true)) expoSwitch.isChecked = false
+            } else {
+                setExposure(null)
+            }
+        }
+        expoSwitch = expoRow.getChildAt(expoRow.childCount - 1) as SwitchCompat
+        if (!isPro) expoSwitch.text = withLock(getString(R.string.set_lock_exposure))
+        box.addView(expoRow)
+        iconSlider(box, drawable(R.drawable.ic_exposure), R.string.cd_exposure_value, -2f, 2f, 12, 0f,
+            { expComp() / 3f }, { settings.expComp = (it * 3).roundToInt() },
+            { String.format(Locale.US, "%+.1f", it) }, locked = !isPro) { applyCameraOptions() }
+
+        // Niveau à bulle
+        lateinit var levelSwitch: SwitchCompat
+        val levelRow = settingRow(R.drawable.ic_adjust, R.string.set_level, settings.level && isPro) { on ->
+            if (on && !isPro) {
+                levelSwitch.isChecked = false
+                showProDialog()
+                return@settingRow
+            }
+            settings.level = on
+            refreshLevel()
+        }
+        levelSwitch = levelRow.getChildAt(levelRow.childCount - 1) as SwitchCompat
+        if (!isPro) levelSwitch.text = withLock(getString(R.string.set_level))
+        box.addView(levelRow)
+
+        // Achat, ou Pro actif
+        if (isPro) {
             box.addView(TextView(this).apply {
                 text = getString(R.string.pro_active)
                 skin.status(this)
@@ -1439,8 +1534,9 @@ class MainActivity : AppCompatActivity() {
                 setCompoundDrawablesRelative(smallIcon(R.drawable.ic_lock, 18), null, null, null)
                 compoundDrawableTintList = android.content.res.ColorStateList.valueOf(skin.onGold)
                 compoundDrawablePadding = dp(8)
-            }, fullWidth(top = 8))
+            }, fullWidth(top = 10))
         }
+        var reopen = false // version de test : bascule gratuit / Pro, la fenêtre se reconstruit
         if (pro.isDebugBuild) {
             box.addView(SwitchCompat(this).apply {
                 skin.compound(this)
@@ -1448,9 +1544,9 @@ class MainActivity : AppCompatActivity() {
                 isChecked = pro.simulateFree
                 setOnCheckedChangeListener { _, checked ->
                     pro.simulateFree = checked
-                    refreshModes()
-                    refreshLevelLabel()
                     onProChanged()
+                    reopen = true
+                    settingsDialog?.dismiss()
                 }
             }, fullWidth(top = 6))
         }
@@ -1465,18 +1561,23 @@ class MainActivity : AppCompatActivity() {
             setPadding(0, dp(14), 0, 0)
         }, fullWidth())
 
-        AlertDialog.Builder(this)
+        settingsDialog = AlertDialog.Builder(this)
             .setTitle(R.string.settings_title)
             .setView(ScrollView(this).apply { addView(box) })
             .setPositiveButton(android.R.string.ok, null)
             .setOnDismissListener {
+                settingsDialog = null
+                syncRaw()
                 refreshCropPreview()
                 refreshLevel()
                 updateStatus()
                 if (settings.mode != modeBefore) askMicOnFocus = true
+                if (reopen) openSettings()
             }
             .showSkinned()
     }
+
+    private var settingsDialog: AlertDialog? = null
 
     /** Format du film : une rangée de boutons (Auto, 24x36, 18x24, 6x4,5, 6x6, 6x7). */
     private fun formatRow(): LinearLayout {
@@ -1681,8 +1782,10 @@ class MainActivity : AppCompatActivity() {
         if (isDestroyed) return
         if (armed && isLocked(settings.mode)) setArmed(false)
         if (editing == null) rebuildChips()
-        refreshSheetButton()
         refreshLevel()
+        applyQuality()
+        applyCameraOptions()
+        syncRaw()
         updateStatus()
         listenIfVoice()
     }
@@ -1709,20 +1812,10 @@ class MainActivity : AppCompatActivity() {
         } else {
             skin.nameAndCount(s.name, s.count.toString(), gold = true)
         }
-        refreshSheetButton()
     }
 
-    /** Planche contact à gauche du nom de la série : grisée sans série, cadenas sans Pro. */
-    private fun refreshSheetButton() {
-        skin.lockedIcon(sheetButton, drawable(R.drawable.ic_grid_on), if (pro.isPro) null else drawable(R.drawable.ic_lock))
-        sheetButton.alpha = if (seriesStore.current() == null) 0.4f else 1f
-    }
-
-    private fun onSheetClick() {
-        val s = seriesStore.current() ?: return toast(R.string.info_sheet_needs_series)
-        if (!pro.isPro) return showProDialog()
-        makeContactSheet(s)
-    }
+    /** Icône des séries (la même pour toutes), devant leur nom. */
+    private fun seriesIcon(): Drawable = smallIcon(R.drawable.ic_grid_on, 20)
 
     /** Rotation et miroir appliqués aux prochaines vues : ceux de la série, sinon le réglage général. */
     private fun currentRotation(): Int = seriesStore.current()?.rotation ?: settings.rotation
@@ -1854,7 +1947,7 @@ class MainActivity : AppCompatActivity() {
         // Séries (appui long : retirer de la liste)
         list.addView(divider())
         for (s in seriesStore.all.asReversed()) {
-            list.addView(listRow(skin.nameAndCount(s.name, s.count.toString()), s.id == current?.id).apply {
+            list.addView(listRow(skin.nameAndCount(s.name, s.count.toString()), s.id == current?.id, icon = true).apply {
                 setOnClickListener {
                     dialog.dismiss()
                     switchSeries(s)
@@ -2425,6 +2518,7 @@ class MainActivity : AppCompatActivity() {
         val replace: Boolean,
         val profileId: String? = null,
         val ratio: Float = 0f,
+        val rawName: String? = null, // DNG du négatif à enregistrer à côté (null = pas de RAW)
     )
 
     /** crop = cadre retenu (fractions du négatif entier), null si photo entière. */
@@ -2467,6 +2561,7 @@ class MainActivity : AppCompatActivity() {
             replace = replace,
             profileId = store.selectedId,
             ratio = settings.format.ratio,
+            rawName = if (boundRaw) "${stem}_raw.dng" else null,
         )
     }
 
@@ -2491,6 +2586,11 @@ class MainActivity : AppCompatActivity() {
         flashView.alpha = 0.85f
         flashView.animate().alpha(0f).setStartDelay(0).setDuration(220).start()
 
+        val rawName = job.rawName
+        if (rawName != null) {
+            takeRawAndJpeg(capture, job, rawName)
+            return true
+        }
         capture.takePicture(ioExecutor, object : ImageCapture.OnImageCapturedCallback() {
             override fun onCaptureSuccess(image: ImageProxy) {
                 val result = runCatching { process(image, job) }
@@ -2502,6 +2602,67 @@ class MainActivity : AppCompatActivity() {
             }
         })
         return true
+    }
+
+    /** RAW demandé (Pro), téléphone compatible et réglage actif. */
+    private fun wantRaw(): Boolean = settings.raw && proActive() && rawSupported == true
+
+    /** La caméra est rouverte si le RAW voulu ne correspond plus à celui qui est ouvert. */
+    private fun syncRaw() {
+        if (camera != null && !busy && wantRaw() != boundRaw) startCamera()
+    }
+
+    /**
+     * RAW + JPEG d'un seul déclenchement : le DNG va directement dans le dossier de la série (négatif
+     * brut, sans traitement), le JPEG passe par un fichier temporaire puis suit le traitement habituel.
+     */
+    private fun takeRawAndJpeg(capture: ImageCapture, job: ShotJob, rawName: String) {
+        if (job.replace) Media.find(this, job.relativePath, rawName)?.let { old -> runCatching { contentResolver.delete(old, null, null) } }
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, rawName)
+            put(MediaStore.MediaColumns.MIME_TYPE, "image/x-adobe-dng")
+            put(MediaStore.MediaColumns.RELATIVE_PATH, job.relativePath)
+        }
+        val rawOut = ImageCapture.OutputFileOptions.Builder(
+            contentResolver, MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), values,
+        ).build()
+        val temp = File(cacheDir, "capture_${SystemClock.elapsedRealtimeNanos()}.jpg")
+        val jpegOut = ImageCapture.OutputFileOptions.Builder(temp).build()
+        val done = AtomicBoolean(false) // le JPEG (ou l'échec) n'est traité qu'une fois
+        capture.takePicture(rawOut, jpegOut, ioExecutor, object : ImageCapture.OnImageSavedCallback {
+            override fun onImageSaved(results: ImageCapture.OutputFileResults) {
+                val isJpeg = results.imageFormat == ImageFormat.JPEG || results.savedUri?.scheme == "file"
+                if (!isJpeg) return // le DNG est déjà à sa place
+                if (!done.compareAndSet(false, true)) {
+                    temp.delete()
+                    return
+                }
+                val result = runCatching { processFile(temp, job) }
+                temp.delete()
+                runOnUiThread { onSaved(job, result.getOrNull(), result.exceptionOrNull()) }
+            }
+
+            override fun onError(exception: ImageCaptureException) {
+                if (!done.compareAndSet(false, true)) {
+                    runOnUiThread { toast(R.string.err_raw_save) } // la photo est prise, pas le DNG
+                    return
+                }
+                temp.delete()
+                runOnUiThread { onSaved(job, null, exception) }
+            }
+        })
+    }
+
+    /** JPEG enregistré par la caméra : décodé, tourné d'après son EXIF, puis traité comme une prise en mémoire. */
+    private fun processFile(file: File, job: ShotJob): ShotResult {
+        val rotation = when (ExifInterface(file.path).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)) {
+            ExifInterface.ORIENTATION_ROTATE_90 -> 90
+            ExifInterface.ORIENTATION_ROTATE_180 -> 180
+            ExifInterface.ORIENTATION_ROTATE_270 -> 270
+            else -> 0
+        }
+        val src = BitmapFactory.decodeFile(file.path) ?: throw IOException("Photo illisible")
+        return render(src, rotation, job, keep = true)
     }
 
     private fun process(image: ImageProxy, job: ShotJob): ShotResult {
@@ -2733,14 +2894,19 @@ class MainActivity : AppCompatActivity() {
     /** Icône à placer dans un texte (taille fixe). */
     private fun smallIcon(res: Int, size: Int = 16): Drawable = drawable(res).apply { setBounds(0, 0, dp(size), dp(size)) }
 
-    private fun listRow(label: CharSequence, selected: Boolean): TextView = TextView(this).apply {
+    /** Ligne de liste ; [icon] = icône des séries, sinon un blanc de même largeur pour aligner les noms. */
+    private fun listRow(label: CharSequence, selected: Boolean, icon: Boolean = false): TextView = TextView(this).apply {
         text = label
         isSelected = selected
-        setPadding(dp(16), dp(12), dp(16), dp(12))
+        setPadding(dp(14), dp(12), dp(16), dp(12))
         isClickable = true
         isFocusable = true
         layoutParams = fullWidth(top = 6)
         skin.row(this)
+        val start = if (icon) seriesIcon() else android.graphics.drawable.ColorDrawable(0).apply { setBounds(0, 0, dp(20), dp(20)) }
+        setCompoundDrawablesRelative(start, null, null, null)
+        compoundDrawableTintList = skin.states(skin.text)
+        compoundDrawablePadding = dp(10)
     }
 
     private fun helpText(label: String): TextView = TextView(this).apply {

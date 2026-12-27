@@ -129,6 +129,13 @@ class Settings(context: Context) {
             prefs.edit().putString(K_LEVEL_REF, value?.joinToString(",")).apply()
         }
 
+    /** RAW (DNG) du négatif enregistré à côté de chaque photo (Pro, téléphone compatible). */
+    var raw: Boolean = prefs.getBoolean(K_RAW, false)
+        set(value) {
+            field = value
+            prefs.edit().putBoolean(K_RAW, value).apply()
+        }
+
     /** Qualité JPEG des photos enregistrées (80 à 100). */
     var jpegQuality: Int = prefs.getInt(K_QUALITY, 95)
         set(value) {
@@ -149,6 +156,7 @@ class Settings(context: Context) {
         const val K_LEVEL = "level"
         const val K_LEVEL_REF = "level_ref"
         const val K_QUALITY = "jpeg_quality"
+        const val K_RAW = "raw_dng"
         const val K_EDIT_HINT = "edit_hint_shown"
         const val K_EXPOSURE = "exposure_lock"
         const val K_EXP_COMP = "exposure_comp"

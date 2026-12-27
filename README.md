@@ -20,7 +20,7 @@ Open > ce dossier, brancher le Pixel (débogage USB activé), Run ▶.
 ## Utilisation
 
 ### L'écran
-- En haut : planche contact, nom de la série et nombre de vues, réglages.
+- En haut : la série en cours (icône des séries, nom, nombre de vues ; un appui ouvre son menu), réglages.
 - En bas : profils, état du déclenchement, vignette de la dernière photo, déclencheur, mode de déclenchement.
 - Les messages s'affichent en haut de l'aperçu, jamais sur le déclencheur.
 - Les boutons réagissent tout de suite ; seuls les profils se remplissent par le bas.
@@ -40,26 +40,30 @@ Le bouton à droite du déclencheur change de mode (appui long = réglages) : ma
 Minuteur et stable : le déclencheur démarre et arrête (carré = en cours). Voix : le micro écoute dès que le mode est choisi, dire « top » prend la photo, le déclencheur aussi. Les boutons de volume prennent toujours une photo.
 
 ### Exposition
-- Réglages > « Bloquer l'exposition » fige la luminosité actuelle (temps de pose et ISO) ; correction de -2 à +2 IL.
-- Elle se bloque toute seule quand on mesure le support à la pipette. Chaque série garde la sienne.
+- Pro : Réglages > « Bloquer l'exposition » fige la luminosité actuelle (temps de pose et ISO) ; correction de -2 à +2 IL.
+- Avec Pro, elle se bloque toute seule quand on mesure le support à la pipette. Chaque série garde la sienne.
 
 ### Réglages
 Section « Déclencheur » : une tuile par mode, la phrase qui dit ce qu'il fait et son réglage. Puis :
 - recadrage auto, avec le format du film (Auto, 24x36, 18x24, 6x4,5, 6x6, 6x7) et la marge ;
-- garder le négatif, qualité JPEG (80 à 100, 95 par défaut ; toucher l'icône remet 95) ;
-- bloquer l'exposition et sa correction, niveau à bulle (Pro), son du déclencheur (imposé dans les pays qui l'exigent) ;
-- Pro, conseils de prise de vue (en anglais).
+- garder le négatif, son du déclencheur (imposé dans les pays qui l'exigent) ;
+- après la ligne, la section Pro : qualité JPEG (80 à 100 ; 95 sans Pro), RAW (DNG), bloquer l'exposition et sa correction, niveau à bulle, puis l'achat ;
+- conseils de prise de vue (en anglais).
 
 Un cadenas or marque ce qui est réservé à Pro.
+
+### RAW (Pro)
+- Chaque déclenchement enregistre aussi le négatif brut du capteur en DNG (`<nom>_001_raw.dng`) dans le dossier de la série, sans inversion, profil, recadrage ni rotation : à inverser dans Lightroom ou Negative Lab Pro.
+- Fichiers lourds. Il faut un téléphone qui sait prendre RAW et JPEG ensemble : sinon l'option est grisée avec un message. Si le téléphone refuse le RAW avec l'analyse en direct, l'appli le dit et reste en JPEG.
 
 ### Niveau (Pro)
 - Petit niveau en haut à droite de l'aperçu : la bulle part du côté trop haut et devient or sous 0,7°, avec une petite vibration.
 - Par défaut il vise l'horizontale. Pour viser la table elle-même : poser le téléphone à plat sur la table lumineuse et rester appuyé sur le niveau.
 
 ### Séries
-- Toucher le nom de la série : son nom, ses vues en bande juste dessous, les tuiles (partager, planche contact, importer, miroir), puis la liste des séries. Appui long sur une série : la retirer de la liste.
+- Toucher le nom de la série : son nom, ses vues en bande juste dessous, les tuiles (partager, planche contact, importer, miroir), puis la liste des séries, chacune avec la même icône. Appui long sur une série : la retirer de la liste.
 - Chaque série a son dossier : `Images/Negatif/<nom de la série>/`, avec `<nom>_001.jpg`, `<nom>_001_negatif.jpg`, `<nom>_planche.jpg`...
-- Planche contact (Pro, icône en haut à gauche ou tuile du menu) : enregistrée directement dans le dossier de la série, en 9:16 (2160 x 3840), vues serrées, numéro juste sous chaque vue. Une nouvelle planche remplace l'ancienne.
+- Planche contact (Pro, tuile du menu de la série) : enregistrée directement dans le dossier de la série, en 9:16 (2160 x 3840), vues serrées, numéro juste sous chaque vue. Une nouvelle planche remplace l'ancienne.
 - Sans série, les photos vont directement dans `Images/Negatif`.
 
 ### Retouche après coup
@@ -78,7 +82,7 @@ Un cadenas or marque ce qui est réservé à Pro.
 - La photo suit l'écran. Après chaque photo, une flèche apparaît 6 secondes : un appui tourne la photo de 90° et la rotation est retenue pour la suite de la série.
 
 ### Version gratuite et Pro
-- Pro (achat unique Google Play) : minuteur, stable, voix, niveau, profils perso illimités, planche contact, import. Les fonctions Pro portent un cadenas or.
+- Pro (achat unique Google Play) : minuteur, stable, voix, profils perso illimités, planche contact, import, qualité JPEG, RAW (DNG), exposition bloquée et sa correction, niveau. Les fonctions Pro portent un cadenas or.
 - Builds de test : Pro débloqué d'office ; Réglages > « Simuler la version gratuite ».
 - Publication : voir le tuto « Négatif : build et publication Android ».
 

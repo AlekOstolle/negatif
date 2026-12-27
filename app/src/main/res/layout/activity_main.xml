@@ -6,7 +6,7 @@
     android:background="#000000"
     android:orientation="vertical">
 
-    <!-- Barre du haut : planche contact, série en cours, réglages -->
+    <!-- Barre du haut : série en cours (icône des séries + nom + nombre de vues), réglages -->
     <LinearLayout
         android:id="@+id/topBar"
         android:layout_width="match_parent"
@@ -16,18 +16,10 @@
         android:paddingHorizontal="12dp"
         android:paddingVertical="6dp">
 
-        <ImageView
-            android:id="@+id/sheetButton"
-            android:layout_width="44dp"
-            android:layout_height="44dp"
-            android:contentDescription="@string/cd_sheet"
-            android:src="@drawable/ic_grid_on" />
-
         <TextView
             android:id="@+id/seriesButton"
             android:layout_width="0dp"
             android:layout_height="44dp"
-            android:layout_marginStart="6dp"
             android:layout_weight="1"
             android:ellipsize="end"
             android:gravity="center_vertical"

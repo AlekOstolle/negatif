@@ -16,7 +16,6 @@
     <string name="cd_cancel">Annuler</string>
     <string name="cd_close">Fermer</string>
     <string name="cd_contrast">Contraste</string>
-    <string name="cd_sheet">Planche contact</string>
     <string name="cd_format">Format %1$s</string>
     <string name="cd_level">Niveau</string>
     <string name="cd_quality">Qualité JPEG</string>
@@ -89,10 +88,11 @@
     <string name="info_rotated">%1$s pivotée</string>
     <string name="info_rotation_next">Pivotée. Vues suivantes : %1$d°</string>
     <string name="info_sheet_wait">Planche contact en préparation…</string>
+    <string name="err_raw_combo">Ce téléphone ne permet pas le RAW avec l’analyse en direct : les photos restent en JPEG</string>
+    <string name="err_raw_save">Fichier RAW non enregistré</string>
     <string name="info_level_hint">Pose le téléphone sur la table lumineuse, puis reste appuyé sur le niveau pour le caler dessus</string>
     <string name="info_level_set">Niveau calé sur cette position</string>
     <string name="info_sheet_saved">Planche enregistrée dans %1$s</string>
-    <string name="info_sheet_needs_series">Choisis d’abord une série</string>
     <string name="label_cover">Pochette</string>
     <string name="label_sheet">Planche</string>
     <string name="mode_interval">Minuteur</string>
@@ -108,7 +108,7 @@
     <string name="pro_active">Pro</string>
     <string name="pro_buy">Débloquer Pro</string>
     <string name="pro_buy_price">Débloquer Pro · %1$s</string>
-    <string name="pro_message">Débloque tout ce qui porte un cadenas : minuteur, déclenchement stable et voix, niveau, profils illimités, planche contact et import.\n\nAchat unique, sans abonnement.</string>
+    <string name="pro_message">Débloque tout ce qui porte un cadenas : minuteur, déclenchement stable et voix, profils illimités, planche contact, import, RAW, qualité JPEG, exposition bloquée et niveau.\n\nAchat unique, sans abonnement.</string>
     <string name="pro_title">Négatif Pro</string>
     <string name="profile_bw">N&amp;B</string>
     <string name="profile_inverted">Inversé</string>
@@ -128,7 +128,11 @@
     <string name="set_lock_exposure">Bloquer l’exposition</string>
     <string name="set_simulate_free">Simuler la version gratuite (build de test)</string>
     <string name="set_trigger">Déclencheur</string>
+    <string name="set_pro_section">Pro</string>
     <string name="set_level">Niveau</string>
+    <string name="set_raw">RAW (DNG)</string>
+    <string name="raw_hint">Négatif brut enregistré à côté de chaque photo, à inverser dans Lightroom. Fichiers lourds, téléphone compatible nécessaire.</string>
+    <string name="raw_unsupported">Ce téléphone ne permet pas le RAW.</string>
     <string name="set_sound">Son du déclencheur</string>
     <string name="format_auto">Auto</string>
     <string name="settings_title">Réglages</string>
