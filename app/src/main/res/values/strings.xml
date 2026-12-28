@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Négatif</string>
+    <string name="app_name" translatable="false">Négatif</string>
     <!-- Conseils de prise de vue : en anglais dans toutes les langues -->
-    <string name="tips">Use a high-CRI light (95+), keep the film flat in a holder, and blow the dust off each strip before shooting.</string>
+    <string name="tips" translatable="false">Use a high-CRI light (95+), keep the film flat in a holder, and blow the dust off each strip before shooting.</string>
     <string name="action_auto">Auto</string>
     <string name="action_cancel">Cancel</string>
     <string name="action_close">Close</string>
@@ -70,16 +70,24 @@
     <string name="err_sharp_unavailable">Image detection unavailable on this device</string>
     <string name="err_sheet">Contact sheet failed: %1$s</string>
     <string name="err_unknown">unknown error</string>
+    <string name="err_unreadable">unreadable photo</string>
+    <string name="err_store_refused">the gallery refused the file</string>
+    <string name="err_write">can’t write %1$s</string>
+    <string name="err_rewrite">can’t rewrite the photo</string>
     <string name="help_editor">Pipette: aim the square at the film border, between two frames. Auto: frame an image. Tap an icon to reset its slider.</string>
     <string name="hint_edit_profile">Tap the profile again (pencil) to edit it</string>
     <string name="hint_profile_name">Profile name</string>
     <string name="hint_series_name">Series name</string>
     <string name="info_autofocus">Autofocus</string>
     <string name="info_base">Film base measured. Frame an image and tap Auto.</string>
-    <string name="info_base_locked">Film base measured, exposure locked. Frame an image and tap Auto.</string>
+    <string name="info_base_locked">Film base measured, exposure locked to keep the measure (badge at the top). Frame an image and tap Auto.</string>
     <string name="info_crop_none">No frame found: whole photo kept</string>
     <string name="info_expo_locked">Exposure locked</string>
     <string name="info_expo_locked_values">Exposure locked: %1$s</string>
+    <string name="info_expo_auto">Auto exposure</string>
+    <string name="info_expo_bad">Exposure is locked and the image is almost all white or all black. Tap “Exposure locked” at the top to go back to auto.</string>
+    <string name="badge_expo_locked">Exposure locked</string>
+    <string name="cd_expo_badge">Exposure locked. Tap to go back to auto exposure</string>
     <string name="info_expo_wait">Measuring, try again</string>
     <string name="info_levels">Levels set</string>
     <string name="info_mirror_off">Mirror off</string>
@@ -110,7 +118,7 @@
     <string name="pro_active">Pro</string>
     <string name="pro_buy">Unlock Pro</string>
     <string name="pro_buy_price">Unlock Pro · %1$s</string>
-    <string name="pro_message">Unlocks everything greyed out: timer, steady and voice triggers, custom profiles and profile editing, contact sheet, import, RAW, JPEG quality, exposure lock and level.\n\nOne-time purchase, no subscription.</string>
+    <string name="pro_message">Unlocks everything greyed out: timer, steady and voice triggers, custom profiles, contact sheet, import, RAW, JPEG quality, exposure lock and level.\n\nOne-time purchase, no subscription.</string>
     <string name="pro_title">Négatif Pro</string>
     <string name="profile_bw">B&amp;W</string>
     <string name="profile_inverted">Inverted</string>
@@ -134,7 +142,7 @@
     <string name="set_level">Level</string>
     <string name="profile_custom">Custom profile</string>
     <string name="custom_title">Custom profile</string>
-    <string name="custom_message">With Pro, make your own profiles: measure your film base with the pipette, set exposure, contrast, saturation and white balance, and keep each one under its own name.\n\nC-41, ECN-2 and B&amp;W become editable too.</string>
+    <string name="custom_message">With Pro, create as many profiles as you like, one per film, each under its own name.\n\nC-41, ECN-2 and B&amp;W stay editable in the free version: pipette, Auto and sliders.</string>
     <string name="set_raw">RAW (DNG)</string>
     <string name="raw_hint">Raw negative saved next to each photo, to invert in Lightroom. Heavy files, compatible phone required.</string>
     <string name="raw_unsupported">This phone can’t save RAW.</string>

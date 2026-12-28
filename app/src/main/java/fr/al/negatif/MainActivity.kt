@@ -93,10 +93,10 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.ExecutorService
-import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
-import kotlin.math.abs
-import kotlin.math.asin
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
@@ -121,6 +121,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var focusRing: View
     private lateinit var flashView: View
     private lateinit var zoomLabel: TextView
+    private lateinit var expoBadge: TextView
     private lateinit var infoBanner: TextView
     private lateinit var levelView: LevelView
     private lateinit var coverBanner: View
@@ -145,8 +146,10 @@ class MainActivity : AppCompatActivity() {
     private var rawSupported: Boolean? = null // null = pas encore su (caméra pas ouverte)
     private var boundRaw = false // la caméra est ouverte en RAW + JPEG
     private var hasAnalysis = false
-    private val ioExecutor: ExecutorService = Executors.newSingleThreadExecutor()
-    private val analysisExecutor: ExecutorService = Executors.newSingleThreadExecutor()
+    // Files d'attente à un seul fil, qui s'arrête tout seul quand il n'a plus rien à faire. On ne les ferme
+    // jamais : une photo encore en cours quand on quitte l'appli est quand même enregistrée, sans plantage.
+    private val ioExecutor: ExecutorService = serialExecutor()
+    private val analysisExecutor: ExecutorService = serialExecutor()
     private val handler = Handler(Looper.getMainLooper())
     private val shutterSound = MediaActionSound()
     private var busy = false
@@ -186,10 +189,21 @@ class MainActivity : AppCompatActivity() {
 
     // Reprise d'une vue et recadrage
     private var retakeIndex: Int? = null
-    private val thumbExecutor: ExecutorService = Executors.newSingleThreadExecutor()
+    private val thumbExecutor: ExecutorService = serialExecutor()
     @Volatile
     private var cropPreviewOn = false
     private var lastCropAt = 0L   // thread d'analyse
+
+    // Exposition bloquée : l'image d'analyse est-elle presque toute blanche ou toute noire au capteur ?
+    // (on ne le dit qu'au moment d'une photo : entre deux bandes, la table lumineuse seule est blanche, c'est normal)
+    @Volatile
+    private var expoWatch = false
+    @Volatile
+    private var frameBadlyExposed = false
+    private var lastExpoCheckAt = 0L // thread d'analyse
+    private var expoWarned = false
+    private var cameraBoundAt = 0L
+    private val reapplyCamera = Runnable { applyCameraOptions() }
     private var lastCropSeen = 0L // thread principal
 
     private val requestCamera =
@@ -243,6 +257,7 @@ class MainActivity : AppCompatActivity() {
         focusRing = findViewById(R.id.focusRing)
         flashView = findViewById(R.id.flash)
         zoomLabel = findViewById(R.id.zoomLabel)
+        expoBadge = findViewById(R.id.expoBadge)
         infoBanner = findViewById(R.id.infoBanner)
         levelView = findViewById(R.id.levelView)
         coverBanner = findViewById(R.id.coverBanner)
@@ -326,6 +341,7 @@ class MainActivity : AppCompatActivity() {
         pro = ProManager(this) { onProChanged() }
         pro.start()
         applyQuality()
+        refreshExpoBadge()
 
         rebuildChips()
         applyFilter(store.selected())
@@ -369,9 +385,6 @@ class MainActivity : AppCompatActivity() {
         handler.removeCallbacksAndMessages(null)
         voice.destroy()
         pro.end()
-        ioExecutor.shutdown()
-        thumbExecutor.shutdown()
-        analysisExecutor.shutdown()
         shutterSound.release()
         super.onDestroy()
     }
@@ -403,6 +416,13 @@ class MainActivity : AppCompatActivity() {
         skin.icon(rotateButton, Skin.Kind.PRIMARY)
         skin.pill(zoomLabel)
         skin.body(zoomLabel, 13f)
+        skin.pill(expoBadge)
+        skin.status(expoBadge)
+        expoBadge.setCompoundDrawablesRelative(smallIcon(R.drawable.ic_keep), null, null, null)
+        expoBadge.setOnClickListener {
+            setExposure(null)
+            toast(R.string.info_expo_auto)
+        }
         skin.pill(infoBanner)
         levelView.gold = skin.gold
         levelView.face = Fonts.mono(this)
@@ -509,6 +529,7 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
                 boundRaw = raw && !rawRefused
+                cameraBoundAt = SystemClock.elapsedRealtime()
                 if (rawRefused) toast(R.string.err_raw_combo)
                 imageCapture = capture
                 camera?.let { cam ->
@@ -533,6 +554,7 @@ class MainActivity : AppCompatActivity() {
     /** Balance des blancs du profil + exposition (automatique, ou bloquée pour la série). */
     @androidx.annotation.OptIn(ExperimentalCamera2Interop::class)
     private fun applyCameraOptions() {
+        refreshExpoBadge()
         val cam = camera ?: return
         val info = Camera2CameraInfo.from(cam.cameraInfo)
         val available = info.getCameraCharacteristic(CameraCharacteristics.CONTROL_AWB_AVAILABLE_MODES)
@@ -549,7 +571,15 @@ class MainActivity : AppCompatActivity() {
                 .setCaptureRequestOption(CaptureRequest.SENSOR_SENSITIVITY, iso)
                 .setCaptureRequestOption(CaptureRequest.SENSOR_FRAME_DURATION, max(t, ExposureMath.FRAME_NS))
         } else if (lock != null) {
-            builder.setCaptureRequestOption(CaptureRequest.CONTROL_AE_LOCK, true)
+            // Sans réglage manuel du capteur : on ne peut que figer l'auto. Juste après l'ouverture de la caméra,
+            // l'auto n'a pas encore trouvé la bonne exposition (image souvent noire) : on attend un peu avant de figer.
+            val wait = cameraBoundAt + 1500L - SystemClock.elapsedRealtime()
+            if (wait > 0) {
+                handler.removeCallbacks(reapplyCamera)
+                handler.postDelayed(reapplyCamera, wait)
+            } else {
+                builder.setCaptureRequestOption(CaptureRequest.CONTROL_AE_LOCK, true)
+            }
         }
         Camera2CameraControl.from(cam.cameraControl).setCaptureRequestOptions(builder.build())
         if (lock == null) applyCompensation(expComp())
@@ -596,6 +626,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setExposure(lock: ExposureLock?) {
+        expoWarned = false
         val s = seriesStore.current()
         if (s != null) {
             s.exposure = lock
@@ -696,6 +727,25 @@ class MainActivity : AppCompatActivity() {
         }.start()
     }
 
+    /** Pastille « Expo bloquée » en haut de l'aperçu, visible tant que l'exposition est bloquée. */
+    private fun refreshExpoBadge() {
+        val locked = currentExposure() != null
+        if (locked && !expoWatch) frameBadlyExposed = false // pas encore mesuré
+        expoWatch = locked
+        expoBadge.visibility = if (locked) View.VISIBLE else View.GONE
+    }
+
+    /** Photo prise avec l'exposition bloquée sur une image toute blanche ou toute noire : on le dit (une fois par blocage). */
+    private fun warnBadExposure() {
+        if (expoWarned || !expoWatch || !frameBadlyExposed || currentExposure() == null) return
+        expoWarned = true
+        toast(R.string.info_expo_bad)
+        expoBadge.animate().cancel()
+        expoBadge.scaleX = 1.25f
+        expoBadge.scaleY = 1.25f
+        expoBadge.animate().scaleX(1f).scaleY(1f).setDuration(450L).start()
+    }
+
     private fun showZoom(ratio: Float) {
         zoomLabel.text = String.format(Locale.getDefault(), "%.1f×", ratio)
         zoomLabel.animate().cancel()
@@ -711,7 +761,12 @@ class MainActivity : AppCompatActivity() {
             val needSharp = sharp.state != SharpDetector.State.IDLE
             val now = SystemClock.elapsedRealtime()
             val needCrop = cropPreviewOn && now - lastCropAt > 150
-            if (!needSharp && !needCrop) return
+            val needExpo = expoWatch && now - lastExpoCheckAt > 400
+            if (!needSharp && !needCrop && !needExpo) return
+            if (needExpo) {
+                lastExpoCheckAt = now
+                frameBadlyExposed = ExposureMath.badlyExposed(lumaGrid(image, 80).lum)
+            }
             if (needSharp) {
                 val grid = lumaGrid(image, 160)
                 if (sharp.process(grid.lum, now)) runOnUiThread { onSharpShot() }
@@ -1035,7 +1090,8 @@ class MainActivity : AppCompatActivity() {
         buildEditor(working)
         controls.visibility = View.GONE
         editorPanel.visibility = View.VISIBLE
-        btnDelete.visibility = if (target != null) View.VISIBLE else View.GONE
+        // En gratuit, on ne supprime pas un profil de départ (on ne pourrait plus le recréer) : il reste « Réinitialiser ».
+        btnDelete.visibility = if (target != null && (proActive() || !target.starter)) View.VISIBLE else View.GONE
         reticle.visibility = View.VISIBLE
         backCallback.isEnabled = true
         refreshCropPreview()
@@ -1160,7 +1216,17 @@ class MainActivity : AppCompatActivity() {
         tools.addView(iconButton(R.drawable.ic_colorize, R.string.cd_pipette) { pickBase() }, weightedH(48))
         tools.addView(smallButton(getString(R.string.action_auto)) { autoLevels() }, weightedH(48, start = 8))
         tools.addView(iconButton(R.drawable.ic_restart_alt, R.string.cd_reset) {
-            w.resetAdjustments()
+            // Profil de départ : retour à son réglage d'origine (C-41, ECN-2 ou N&B). Sinon : tout à neutre.
+            // Dans les deux cas, la balance des blancs choisie reste.
+            val origin = editingTarget?.origin ?: -1
+            val ref = if (origin >= 0) Presets.starters(this) { "" }.getOrNull(origin) else null
+            if (ref != null) {
+                val keepWb = w.wb
+                w.setFrom(ref)
+                w.wb = keepWb
+            } else {
+                w.resetAdjustments()
+            }
             editorRefreshers.forEach { it() }
             live()
         }, weightedH(48, start = 8))
@@ -1505,8 +1571,7 @@ class MainActivity : AppCompatActivity() {
                 text = getString(R.string.set_simulate_free)
                 isChecked = pro.simulateFree
                 setOnCheckedChangeListener { _, checked ->
-                    pro.simulateFree = checked
-                    onProChanged()
+                    pro.simulateFree = checked // appelle onProChanged()
                     reopen = true
                     settingsDialog?.dismiss()
                 }
@@ -1658,30 +1723,15 @@ class MainActivity : AppCompatActivity() {
         levelSensor = null
     }
 
-    private fun unit(v: FloatArray): FloatArray? {
-        val n = sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2])
-        return if (n < 1e-3f) null else floatArrayOf(v[0] / n, v[1] / n, v[2] / n)
-    }
-
-    /**
-     * Écart entre la position du téléphone et la référence (à plat, ou calée sur la table) :
-     * deux angles, vers la droite et vers le haut de l'écran.
-     */
+    /** Écart entre la position du téléphone et la référence (à plat, ou calée sur la table). */
     private fun showLevel() {
-        val g = unit(gravity) ?: return
-        val r = settings.levelRef ?: floatArrayOf(0f, 0f, 1f)
-        // Repère autour de la référence : e1 suit le bord droit du téléphone, e2 = r x e1 suit le haut.
-        val axis = if (abs(r[0]) < 0.9f) floatArrayOf(1f, 0f, 0f) else floatArrayOf(0f, 1f, 0f)
-        val d = axis[0] * r[0] + axis[1] * r[1] + axis[2] * r[2]
-        val e1 = unit(floatArrayOf(axis[0] - d * r[0], axis[1] - d * r[1], axis[2] - d * r[2])) ?: return
-        val e2 = floatArrayOf(r[1] * e1[2] - r[2] * e1[1], r[2] * e1[0] - r[0] * e1[2], r[0] * e1[1] - r[1] * e1[0])
-        fun deg(e: FloatArray) = Math.toDegrees(asin((g[0] * e[0] + g[1] * e[1] + g[2] * e[2]).coerceIn(-1f, 1f).toDouble())).toFloat()
-        levelView.set(deg(e1), deg(e2))
+        val a = LevelView.angles(gravity, settings.levelRef) ?: return
+        levelView.set(a[0], a[1])
     }
 
     /** Appui long sur le niveau : la position actuelle devient la référence (téléphone posé sur la table). */
     private fun calibrateLevel() {
-        val g = if (gravitySeen) unit(gravity) else null
+        val g = if (gravitySeen) LevelView.unit(gravity) else null
         if (g == null) return toast(R.string.info_level_hint)
         settings.levelRef = g
         skin.haptic(levelView)
@@ -1694,8 +1744,11 @@ class MainActivity : AppCompatActivity() {
     /** Minuteur, image nette et voix sont réservés à Pro. */
     private fun isLocked(mode: TriggerMode): Boolean = mode != TriggerMode.MANUAL && !pro.isPro
 
-    /** Modifier un profil (C-41, ECN-2, N&B ou custom) est réservé à Pro ; Normal et Inversé ne se modifient pas. */
-    private fun canEdit(p: Profile): Boolean = p.editable && proActive()
+    /**
+     * C-41, ECN-2 et N&B se modifient aussi en gratuit (pipette, Auto, réglages) : sans ça, une dominante
+     * de couleur ne se corrige pas. Les profils custom sont Pro ; Normal et Inversé ne se modifient pas.
+     */
+    private fun canEdit(p: Profile): Boolean = p.editable && (p.starter || proActive())
 
     /** Version gratuite : ce que permettent les profils custom, et l'offre Pro. */
     private fun showCustomInfo() {
@@ -1916,6 +1969,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun switchSeries(s: Series?) {
         cancelRetake()
+        expoWarned = false
         seriesStore.select(s?.id)
         s?.profileId?.let { id -> store.find(id)?.let { selectProfile(it) } }
         applyCameraOptions() // exposition de la série
@@ -1962,7 +2016,14 @@ class MainActivity : AppCompatActivity() {
         AlertDialog.Builder(this)
             .setMessage(getString(R.string.confirm_remove_series, s.name))
             .setPositiveButton(R.string.action_remove) { _, _ ->
+                val wasCurrent = seriesStore.currentId == s.id
                 seriesStore.remove(s)
+                if (wasCurrent) {
+                    // Plus de série en cours : plus de reprise de vue, et l'exposition hors série reprend la main.
+                    cancelRetake()
+                    expoWarned = false
+                    applyCameraOptions()
+                }
                 refreshSeriesButton()
             }
             .setNegativeButton(R.string.action_cancel, null)
@@ -2523,6 +2584,7 @@ class MainActivity : AppCompatActivity() {
         busy = true
         if (!armed) shutter.isEnabled = false
         hideRotateButton(release = false)
+        warnBadExposure()
         ioExecutor.execute { releaseLastShot() } // libère la mémoire avant la nouvelle photo
         if (soundOn()) shutterSound.play(MediaActionSound.SHUTTER_CLICK)
         flashView.animate().cancel()
@@ -2604,7 +2666,7 @@ class MainActivity : AppCompatActivity() {
             ExifInterface.ORIENTATION_ROTATE_270 -> 270
             else -> 0
         }
-        val src = BitmapFactory.decodeFile(file.path) ?: throw IOException("Photo illisible")
+        val src = BitmapFactory.decodeFile(file.path) ?: throw IOException(getString(R.string.err_unreadable))
         return render(src, rotation, job, keep = true)
     }
 
@@ -2667,6 +2729,10 @@ class MainActivity : AppCompatActivity() {
         var negativeUri: Uri? = null
         if (job.saveNegative) {
             negativeUri = Media.save(this, out, job.negativeName, job.relativePath, job.replace)
+        } else if (job.replace) {
+            // Reprise sans négatif : l'ancien négatif de cette vue ne correspond plus à la photo
+            // (la retouche repartirait de l'ancienne image et écraserait la nouvelle).
+            Media.find(this, job.relativePath, job.negativeName)?.let { old -> runCatching { contentResolver.delete(old, null, null) } }
         }
 
         // 4. Positif = même image passée dans la matrice du profil
@@ -2720,7 +2786,8 @@ class MainActivity : AppCompatActivity() {
         lastInfo = LastInfo(job.seriesId, job.index, result.hasNegative)
         sharp.shotDone()
         if (job.replace) cancelRetake()
-        if (job.crop && result.crop == null && !armed) toast(R.string.info_crop_none)
+        // Image mal exposée : le message sur l'exposition bloquée compte plus que « pas de cadre trouvé ».
+        if (job.crop && result.crop == null && !armed && !(expoWatch && frameBadlyExposed)) toast(R.string.info_crop_none)
         showRotateButton()
         refreshSeriesButton()
         updateStatus()
@@ -2731,6 +2798,7 @@ class MainActivity : AppCompatActivity() {
         lastUri = result.uri
         thumb.setImageBitmap(result.thumb)
         freshThumbs.remove(result.uri)
+        freshThumbs[result.uri] = result.thumb // la galerie peut tarder à refaire la sienne (reprise = même fichier)
         val series = job.seriesId?.let { id -> seriesStore.all.firstOrNull { it.id == id } } ?: return
         series.count = max(series.count, job.index)
         if (result.hasNegative) {
@@ -2761,7 +2829,8 @@ class MainActivity : AppCompatActivity() {
     private fun onRotateClick() {
         handler.removeCallbacks(hideRotate)
         handler.postDelayed(hideRotate, ROTATE_WINDOW_MS)
-        val degrees = (currentRotation() + 90) % 360
+        // Avec le miroir, un quart de tour horaire de la photo = un quart de tour antihoraire avant le miroir.
+        val degrees = (currentRotation() + if (currentMirror()) 270 else 90) % 360
         rememberRotation(degrees)
         toast(R.string.info_rotation_next, degrees)
         val info = lastInfo
@@ -2895,6 +2964,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun toast(id: Int, vararg args: Any) = toast(getString(id, *args))
+
+    /** Un seul fil, arrêté après 10 s sans travail (rien à fermer à la sortie de l'appli). */
+    private fun serialExecutor(): ExecutorService =
+        ThreadPoolExecutor(1, 1, 10L, TimeUnit.SECONDS, LinkedBlockingQueue()).apply { allowCoreThreadTimeOut(true) }
 
     private companion object {
         /** Taille du carré de pipette, en fraction du petit côté de l'aperçu. */

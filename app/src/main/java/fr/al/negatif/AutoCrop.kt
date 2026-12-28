@@ -221,12 +221,14 @@ object AutoCrop {
         val px = mm * short / shortMm
         val mx = px / w
         val my = px / h
-        return floatArrayOf(
+        val out = floatArrayOf(
             (r[0] - mx).coerceIn(0f, 1f),
             (r[1] - my).coerceIn(0f, 1f),
             (r[2] + mx).coerceIn(0f, 1f),
             (r[3] + my).coerceIn(0f, 1f),
         )
+        // Marge négative plus grande que la vue : on garde la vue telle quelle plutôt qu'un cadre retourné.
+        return if (out[2] - out[0] < 0.02f || out[3] - out[1] < 0.02f) r.copyOf() else out
     }
 
     private fun percentile(hist: IntArray, n: Int, q: Float): Int {

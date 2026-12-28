@@ -5,6 +5,8 @@ Profils couleur en un geste, déclenchement manuel, minuté, automatique ou à l
 
 Interface en icônes, en anglais par défaut et en français si le téléphone est en français (`res/values` et `res/values-fr`). Sur Android 13+, la langue peut aussi se choisir pour Négatif seule : Paramètres > Système > Langues > Langues des applications.
 
+Écrans : Android 12 et plus, en portrait. Tout est en dp avec une zone d'aperçu qui prend la place restante, les profils défilent si la rangée dépasse, et l'appli évite la barre d'état, la barre de navigation et l'encoche. Sur tablette ou pliable ouvert (Android 16), la propriété `PROPERTY_COMPAT_ALLOW_RESTRICTED_RESIZABILITY` garde le portrait (valable tant que l'appli vise l'API 36).
+
 ## Installer ou mettre à jour
 
 ### Avec GitHub
@@ -28,8 +30,8 @@ Open > ce dossier, brancher le Pixel (débogage USB activé), Run ▶.
 ### Profils
 - Ordre : `Normal`, `Inversé`, `C-41`, `ECN-2`, `N&B`, puis les profils custom, puis le bouton « Profil custom ».
 - `Normal` (diapositive, objet) et `Inversé` (négatif brut) ne se modifient pas. Les deux sont disponibles en gratuit.
-- `C-41` (couleur, masque orange), `ECN-2` (cinéma) et `N&B` : profils de départ, à affiner. Les modifier est réservé à Pro.
-- Avec Pro, toucher un profil modifiable déjà choisi (il porte un crayon) ouvre ses réglages. Appui long aussi.
+- `C-41` (couleur, masque orange), `ECN-2` (cinéma) et `N&B` : profils de départ, à affiner, modifiables aussi en gratuit. En gratuit, on ne peut pas les supprimer. « Réinitialiser » les ramène à leur réglage d'origine (la balance des blancs choisie reste). Ils restent des profils de départ même renommés (champ `origin` du profil).
+- Toucher un profil modifiable déjà choisi (il porte un crayon) ouvre ses réglages. Appui long aussi.
   1. Pipette : le petit carré central sur le bord non exposé du film, puis appuyer.
   2. Cadrer une vue, `Auto` : cale les niveaux de chaque couleur.
   3. Exposition, contraste, saturation, rouge, vert, bleu. Toucher l'icône d'un curseur le remet à zéro.
@@ -42,7 +44,10 @@ Minuteur et stable : le déclencheur démarre et arrête (carré = en cours). Vo
 
 ### Exposition
 - Pro : Réglages > « Bloquer l'exposition » fige la luminosité actuelle (temps de pose et ISO) ; correction de -2 à +2 IL.
-- Avec Pro, elle se bloque toute seule quand on mesure le support à la pipette. Chaque série garde la sienne.
+- Tant qu'elle est bloquée, une pastille « Expo bloquée » reste en haut à gauche de l'aperçu ; la toucher repasse en exposition automatique.
+- Elle se bloque aussi : avec la pipette (la mesure du support n'est juste qu'à cette exposition), et pour une nouvelle série créée pendant qu'elle est bloquée (elle reprend l'exposition en cours). Chaque série garde son propre blocage.
+- Photo prise avec l'exposition bloquée sur une image presque toute blanche ou toute noire au capteur (90 % des points) : un message le dit, une fois par blocage. Pas d'alerte en continu, car entre deux bandes la table lumineuse seule est blanche.
+- Téléphone sans réglage manuel du capteur : l'exposition auto est figée 1,5 s après l'ouverture de la caméra, le temps qu'elle trouve la bonne valeur.
 
 ### Réglages
 Section « Déclencheur » : une tuile par mode, la phrase qui dit ce qu'il fait et son réglage. Puis :
@@ -84,7 +89,7 @@ Ce qui est réservé à Pro est grisé (dans les réglages et le menu de la sér
 - La photo suit l'écran. Après chaque photo, une flèche apparaît 6 secondes : un appui tourne la photo de 90° et la rotation est retenue pour la suite de la série.
 
 ### Version gratuite et Pro
-- Pro (achat unique Google Play) : minuteur, stable, voix, profils custom et modification des profils, planche contact, import, qualité JPEG, RAW (DNG), exposition bloquée et sa correction, niveau. Ce qui est Pro est grisé.
+- Pro (achat unique Google Play) : minuteur, stable, voix, profils custom, planche contact, import, qualité JPEG, RAW (DNG), exposition bloquée et sa correction, niveau. Ce qui est Pro est grisé.
 - Builds de test : Pro débloqué d'office ; Réglages > « Simuler la version gratuite ».
 - Publication : voir le tuto « Négatif : build et publication Android ».
 
@@ -92,6 +97,22 @@ Ce qui est réservé à Pro est grisé (dans les réglages et le menu de la sér
 - Source de lumière blanche et homogène (IRC 95 ou plus), lumière parasite masquée.
 - Film bien à plat dans un porte-négatif, poussière soufflée avant chaque bande.
 - Téléphone parallèle au film. Bloquer l'exposition avant de lancer une pellicule.
+
+## Publier sur Google Play
+
+Version 1.0. Tout est dans `store/` :
+- `fiche-google-play.md` : textes de la fiche en français et en anglais (limites vérifiées), réglages « Contenu de l'appli », produit Pro `negatif_pro`, captures à faire, étapes de publication ;
+- `icone-512.png` et `banniere-1024x500-fr.png` / `-en.png`.
+
+L'AAB signé se construit avec le workflow « Build Play Store » (secrets `UPLOAD_KEYSTORE_BASE64` et `UPLOAD_PASSWORD`). Avant de publier `confidentialite.html`, remplacer `VOTRE_EMAIL`.
+
+L'appli cible Android 16 (API 36), ce que Google Play exige des nouvelles applis depuis le 31 août 2026. En version publiée, Pro s'obtient seulement par l'achat ; le Pro d'office et « Simuler la version gratuite » n'existent que dans l'APK de test.
+
+## Tests
+
+- `app/src/test` : tests de logique, sans téléphone. Recadrage auto sur ta vraie capture (3 tailles, 6 variantes de lumière) et sur 18 bandes simulées ; exposition bloquée ; déclenchement stable ; noms des fichiers de série (copies « (1) » comprises) ; matrice de couleurs ; profils et séries (enregistrement, anciennes versions) ; cadre de la retouche ; planche contact (1 à 120 vues) ; mot « top » ; niveau à bulle.
+- Sur GitHub, le job « tests » lance `./gradlew testDebugUnitTest lintDebug` à chaque envoi, à côté du build de l'APK (un test raté n'empêche pas l'APK). Rapports dans l'artefact `Negatif-tests`.
+- Ce qui demande le téléphone (caméra, RAW, achat, micro, capteurs) se teste à la main.
 
 ## Technique
 Kotlin, CameraX 1.5, Google Play Billing 9.2, AGP 9.5, compileSdk 36, minSdk 31.
@@ -102,5 +123,5 @@ Kotlin, CameraX 1.5, Google Play Billing 9.2, AGP 9.5, compileSdk 36, minSdk 31.
 - `FrameEdit`, `CropMath`, `EditRender`, `CropEditView` : retouche d'une vue.
 - `Skin`, `SkinDrawables`, `LevelView` : habillage noir et or, boutons immédiats, profils qui se remplissent par le bas, niveau à bulle.
 - Polices (licence SIL OFL) dans `assets/fonts`, icônes Material Symbols (Google, licence Apache 2.0) dans `res/drawable/ic_*.xml`.
-- Icône de l'appli : icône adaptative (`mipmap-anydpi-v26/ic_launcher.xml`), fond orange `ic_launcher_bg`, avant-plan `mipmap-*/ic_launcher_fg.png` (anneau blanc, moitié photo de film, moitié orange), version monochrome `drawable/ic_launcher_mono.xml` pour les icônes à thème. Pour Google Play : `negatif-play-512.png`.
+- Icône de l'appli : icône adaptative plein cadre (`mipmap-anydpi-v26/ic_launcher.xml`), que le téléphone découpe à sa forme (rond sur Pixel, carré arrondi sur Samsung). Avant-plan `mipmap-*/ic_launcher_fg.png` : la vue Série 3_008 en négatif, la photo révélée nette dans des coins de visée or, les bords du film en positif (liseré rouge en haut, perforations éclairées en bas). Version monochrome `drawable/ic_launcher_mono.xml` pour les icônes à thème. Pour Google Play : `store/icone-512.png`.
 - `confidentialite.html` : politique de confidentialité à mettre en ligne pour Google Play (remplacer VOTRE_EMAIL).

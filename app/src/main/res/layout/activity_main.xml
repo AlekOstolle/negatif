@@ -19,7 +19,8 @@
         <TextView
             android:id="@+id/seriesButton"
             android:layout_width="0dp"
-            android:layout_height="44dp"
+            android:layout_height="wrap_content"
+            android:minHeight="44dp"
             android:layout_weight="1"
             android:ellipsize="end"
             android:gravity="center_vertical"
@@ -86,14 +87,33 @@
             android:id="@+id/zoomLabel"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_gravity="top|start"
+            android:layout_gravity="bottom|start"
             android:layout_marginStart="12dp"
-            android:layout_marginTop="12dp"
+            android:layout_marginBottom="16dp"
             android:alpha="0"
             android:paddingHorizontal="10dp"
             android:paddingVertical="4dp"
             android:textColor="#FFFFFF"
             android:textSize="13sp" />
+
+        <!-- Exposition bloquée : toujours visible tant qu'elle l'est ; toucher = retour en auto -->
+        <TextView
+            android:id="@+id/expoBadge"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="top|start"
+            android:layout_marginStart="12dp"
+            android:layout_marginTop="12dp"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center_vertical"
+            android:minHeight="36dp"
+            android:paddingHorizontal="10dp"
+            android:paddingVertical="6dp"
+            android:singleLine="true"
+            android:text="@string/badge_expo_locked"
+            android:contentDescription="@string/cd_expo_badge"
+            android:visibility="gone" />
 
         <!-- Messages courts (en haut, loin du déclencheur) -->
         <TextView

@@ -148,17 +148,20 @@ class VoiceTrigger(
 
     private fun matches(b: Bundle?): Boolean {
         val phrases = b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION) ?: return false
-        return phrases.any { phrase -> normalize(phrase).split(NON_LETTERS).any { it in KEYWORDS } }
+        return phrases.any { VoiceWords.isTrigger(it) }
     }
+}
+
+/** Le mot qui déclenche (« top »), reconnu dans une phrase quelle que soit la casse ou l'accent. */
+object VoiceWords {
+    private val NON_LETTERS = Regex("[^a-z]+")
+    private val ACCENTS = Regex("\\p{Mn}+")
+
+    /** « top » et ce que la reconnaissance en fait parfois. */
+    val KEYWORDS = setOf("top", "tops", "tope", "topes", "toppe", "taupe", "taupes")
+
+    fun isTrigger(phrase: String): Boolean = normalize(phrase).split(NON_LETTERS).any { it in KEYWORDS }
 
     private fun normalize(s: String): String =
         Normalizer.normalize(s.lowercase(), Normalizer.Form.NFD).replace(ACCENTS, "")
-
-    private companion object {
-        val NON_LETTERS = Regex("[^a-z]+")
-        val ACCENTS = Regex("\\p{Mn}+")
-
-        /** « top » et ce que la reconnaissance en fait parfois. */
-        val KEYWORDS = setOf("top", "tops", "tope", "topes", "toppe", "taupe", "taupes")
-    }
 }

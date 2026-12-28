@@ -33,11 +33,12 @@ class ProfileStore(context: Context) {
                 if (i < starters.size && OLD_NAME.matches(p.name) && p.isUntouched()) {
                     p.name = starters[i].name
                     p.setFrom(starters[i])
+                    p.origin = i
                     changed = true
                 }
             }
             // Ordre de la rangée : C-41, ECN-2, N&B, puis les profils custom dans leur ordre de création.
-            val sorted = customs.sortedBy { Presets.starterRank(it) }
+            val sorted = customs.sortedBy { Presets.rowRank(it) }
             if (sorted != customs) {
                 customs.clear()
                 customs += sorted

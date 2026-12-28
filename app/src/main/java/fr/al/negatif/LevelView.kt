@@ -76,6 +76,30 @@ class LevelView @JvmOverloads constructor(context: Context, attrs: AttributeSet?
     }
 
     companion object {
+        /**
+         * Écart entre la position du téléphone et la référence (à plat, ou calée sur la table) :
+         * deux angles en degrés, vers la droite et vers le haut de l'écran. [gravity] = capteur de gravité
+         * (repère du téléphone), [ref] = gravité normalisée de la référence (null = posé à plat, écran en l'air).
+         */
+        fun angles(gravity: FloatArray, ref: FloatArray?): FloatArray? {
+            val g = unit(gravity) ?: return null
+            val r = ref ?: floatArrayOf(0f, 0f, 1f)
+            // Repère autour de la référence : e1 suit le bord droit du téléphone, e2 = r x e1 suit le haut.
+            val axis = if (kotlin.math.abs(r[0]) < 0.9f) floatArrayOf(1f, 0f, 0f) else floatArrayOf(0f, 1f, 0f)
+            val d = axis[0] * r[0] + axis[1] * r[1] + axis[2] * r[2]
+            val e1 = unit(floatArrayOf(axis[0] - d * r[0], axis[1] - d * r[1], axis[2] - d * r[2])) ?: return null
+            val e2 = floatArrayOf(r[1] * e1[2] - r[2] * e1[1], r[2] * e1[0] - r[0] * e1[2], r[0] * e1[1] - r[1] * e1[0])
+            fun deg(e: FloatArray) = Math.toDegrees(
+                kotlin.math.asin((g[0] * e[0] + g[1] * e[1] + g[2] * e[2]).coerceIn(-1f, 1f).toDouble())
+            ).toFloat()
+            return floatArrayOf(deg(e1), deg(e2))
+        }
+
+        fun unit(v: FloatArray): FloatArray? {
+            val n = kotlin.math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2])
+            return if (n < 1e-3f) null else floatArrayOf(v[0] / n, v[1] / n, v[2] / n)
+        }
+
         /** En dessous : parallèle. */
         const val FLAT = 0.7f
 

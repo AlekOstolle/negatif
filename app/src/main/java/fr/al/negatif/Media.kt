@@ -81,11 +81,26 @@ object Media {
     }
 
     private fun classify(uri: Uri, name: String): Item {
-        if (COVER.containsMatchIn(name)) return Item(uri, name, Kind.COVER, 0)
-        if (SHEET.containsMatchIn(name)) return Item(uri, name, Kind.SHEET, 0)
-        NEGATIVE.find(name)?.let { return Item(uri, name, Kind.NEGATIVE, it.groupValues[1].toInt()) }
-        FRAME.find(name)?.let { return Item(uri, name, Kind.FRAME, it.groupValues[1].toInt()) }
-        return Item(uri, name, Kind.OTHER, 0)
+        val (kind, index) = kindOf(name)
+        return Item(uri, name, kind, index)
+    }
+
+    /** Sorte de fichier d'après son nom, et numéro de vue (0 pour la pochette, la planche et le reste). */
+    fun kindOf(name: String): Pair<Kind, Int> {
+        if (COVER.containsMatchIn(name)) return Kind.COVER to 0
+        if (SHEET.containsMatchIn(name)) return Kind.SHEET to 0
+        NEGATIVE.find(name)?.let { return Kind.NEGATIVE to (it.groupValues[1].toIntOrNull() ?: 0) }
+        FRAME.find(name)?.let { return Kind.FRAME to (it.groupValues[1].toIntOrNull() ?: 0) }
+        return Kind.OTHER to 0
+    }
+
+    /** [candidate] est le fichier [name] lui-même, ou la copie « nom (1).jpg » qu'Android en a faite. */
+    fun isNameOrCopy(name: String, candidate: String): Boolean {
+        if (candidate.equals(name, ignoreCase = true)) return true
+        val dot = name.lastIndexOf('.')
+        val stem = if (dot < 0) name else name.substring(0, dot)
+        val ext = if (dot < 0) "" else name.substring(dot)
+        return Regex(Regex.escape(stem) + " \\(\\d+\\)" + Regex.escape(ext), RegexOption.IGNORE_CASE).matches(candidate)
     }
 
     /** Le dossier contient-il déjà des fichiers de l'appli ? */
@@ -94,12 +109,8 @@ object Media {
 
     /** Fichier de l'appli portant ce nom dans ce dossier (ou sa variante « nom (1) »), le plus récent. */
     fun find(context: Context, relativePath: String, name: String): Uri? {
-        val dot = name.lastIndexOf('.')
-        val stem = if (dot < 0) name else name.substring(0, dot)
-        val ext = if (dot < 0) "" else name.substring(dot)
-        val copy = Regex(Regex.escape(stem) + " \\(\\d+\\)" + Regex.escape(ext), RegexOption.IGNORE_CASE)
         val id = rows(context, relativePath)
-            .filter { (_, n) -> n.equals(name, ignoreCase = true) || copy.matches(n) }
+            .filter { (_, n) -> isNameOrCopy(name, n) }
             .maxOfOrNull { it.first } ?: return null
         return ContentUris.withAppendedId(collection(), id)
     }
@@ -120,9 +131,9 @@ object Media {
             put(MediaStore.MediaColumns.IS_PENDING, 1)
         }
         val resolver = context.contentResolver
-        val uri = resolver.insert(collection(), values) ?: throw IOException("MediaStore a refusé le fichier")
+        val uri = resolver.insert(collection(), values) ?: throw IOException(context.getString(R.string.err_store_refused))
         try {
-            val stream = resolver.openOutputStream(uri) ?: throw IOException("Impossible d'écrire $name")
+            val stream = resolver.openOutputStream(uri) ?: throw IOException(context.getString(R.string.err_write, name))
             stream.use { bitmap.compress(Bitmap.CompressFormat.JPEG, quality, it) }
             values.clear()
             values.put(MediaStore.MediaColumns.IS_PENDING, 0)
@@ -136,14 +147,10 @@ object Media {
 
     /** Réécrit un fichier existant de l'appli. */
     fun overwrite(context: Context, uri: Uri, bitmap: Bitmap) {
-        val stream = context.contentResolver.openOutputStream(uri, "wt") ?: throw IOException("Impossible de réécrire la photo")
+        val stream = context.contentResolver.openOutputStream(uri, "wt") ?: throw IOException(context.getString(R.string.err_rewrite))
         stream.use { bitmap.compress(Bitmap.CompressFormat.JPEG, quality, it) }
     }
 
-    /**
-     * Décode une image (orientation EXIF appliquée), réduite si besoin :
-     * maxSide = plus grand côté visé, maxPixels = nombre de pixels maximal.
-     */
     /** Dimensions d'une image sans la décoder (null si illisible). */
     fun size(context: Context, uri: Uri): Pair<Int, Int>? = runCatching {
         val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -151,6 +158,10 @@ object Media {
         if (o.outWidth > 0 && o.outHeight > 0) o.outWidth to o.outHeight else null
     }.getOrNull()
 
+    /**
+     * Décode une image (orientation EXIF appliquée), réduite si besoin :
+     * maxSide = plus grand côté visé, maxPixels = nombre de pixels maximal.
+     */
     fun decode(context: Context, uri: Uri, maxSide: Int = 0, maxPixels: Long = MAX_PIXELS): Bitmap {
         val source = ImageDecoder.createSource(context.contentResolver, uri)
         return ImageDecoder.decodeBitmap(source) { decoder, info, _ ->

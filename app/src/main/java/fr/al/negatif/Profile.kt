@@ -33,6 +33,12 @@ class Profile(
     var name: String,
     val builtIn: Boolean = false,
 ) {
+    /**
+     * Profil de départ d'origine : 0 C-41, 1 ECN-2, 2 N&B, -1 pour un profil custom. Ne change pas si on le renomme.
+     * Les profils de départ se modifient aussi en version gratuite, et « Réinitialiser » les ramène à leur réglage d'origine.
+     */
+    var origin = -1
+    val starter: Boolean get() = origin >= 0
     var invert = true
     var wb = Wb.DAYLIGHT
     var base = floatArrayOf(1f, 1f, 1f)
@@ -86,6 +92,7 @@ class Profile(
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)
         put("name", name)
+        put("origin", origin)
         put("invert", invert)
         put("wb", wb.name)
         put("base", base.toJsonArray())
@@ -112,6 +119,8 @@ class Profile(
             red = o.optDouble("red", 1.0).toFloat()
             green = o.optDouble("green", 1.0).toFloat()
             blue = o.optDouble("blue", 1.0).toFloat()
+            // Profils enregistrés avant la 1.16 : on reconnaît les profils de départ à leur nom.
+            origin = if (o.has("origin")) o.optInt("origin", -1) else Presets.starterRank(this).let { if (it < 3) it else -1 }
         }
 
         private fun FloatArray.toJsonArray(): JSONArray = JSONArray().also { a -> forEach { a.put(it.toDouble()) } }
@@ -160,9 +169,12 @@ object Presets {
             contrast = 1.15f
             saturation = 0f
         },
-    )
+    ).onEachIndexed { i, p -> p.origin = i }
 
-    /** Rang des profils de départ dans la rangée (C-41, ECN-2, N&B), quelle que soit la langue de création. */
+    /** Place dans la rangée : C-41, ECN-2, N&B (même renommés), puis les profils custom. */
+    fun rowRank(p: Profile): Int = if (p.origin >= 0) p.origin else 3
+
+    /** Profil de départ reconnu à son nom (profils enregistrés avant la 1.16), quelle que soit la langue de création. */
     fun starterRank(p: Profile): Int = when (p.name) {
         "C-41" -> 0
         "ECN-2" -> 1
@@ -176,7 +188,10 @@ object ColorMath {
     private const val LG = 0.7152f
     private const val LB = 0.0722f
 
-    fun matrix(p: Profile): ColorMatrix {
+    fun matrix(p: Profile): ColorMatrix = ColorMatrix(values(p))
+
+    /** Les 20 valeurs de la matrice (format ColorMatrix, décalages en 0..255). */
+    fun values(p: Profile): FloatArray {
         val gains = floatArrayOf(p.red, p.green, p.blue)
         val ev = 2f.pow(p.exposure)
         val k = p.contrast
@@ -212,6 +227,6 @@ object ColorMath {
             m[i * 5 + 4] = off * 255f // ColorMatrix travaille en 0..255
         }
         m[18] = 1f // alpha inchangé
-        return ColorMatrix(m)
+        return m
     }
 }

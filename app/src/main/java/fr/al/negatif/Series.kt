@@ -141,7 +141,7 @@ class SeriesStore(private val context: Context) {
             .map { if (it.isLetterOrDigit() || it == ' ' || it == '-' || it == '_') it else ' ' }
             .joinToString("")
             .replace(Regex("\\s+"), " ")
-            .trim()
             .take(50)
+            .trim()
     }
 }

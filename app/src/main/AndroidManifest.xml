@@ -30,6 +30,11 @@
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden"
             android:exported="true"
             android:screenOrientation="portrait">
+            <!-- Android 16 sur tablette et pliable ouvert : garder l'appli en portrait comme sur un téléphone
+                 (sans ça, le système ignore le portrait et l'appli tourne en paysage). -->
+            <property
+                android:name="android.window.PROPERTY_COMPAT_ALLOW_RESTRICTED_RESIZABILITY"
+                android:value="true" />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

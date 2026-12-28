@@ -65,10 +65,25 @@ object ExposureMath {
         return t.roundToLong().coerceIn(tMin, tMax) to s.roundToInt().coerceIn(isoMin, isoMax)
     }
 
+    /**
+     * Image d'analyse (luminance 0..255) presque toute blanche ou toute noire au capteur : 90 % des points
+     * aux extrêmes. Avec un profil inversé, une image toute blanche au capteur s'affiche noire.
+     */
+    fun badlyExposed(lum: IntArray): Boolean {
+        if (lum.isEmpty()) return false
+        var bright = 0
+        var dark = 0
+        for (v in lum) {
+            if (v >= 240) bright++ else if (v <= 16) dark++
+        }
+        val limit = lum.size * 0.9
+        return bright >= limit || dark >= limit
+    }
+
     /** « 1/250 s, ISO 50 » */
     fun describe(timeNs: Long, iso: Int): String {
         val time = if (timeNs >= 400_000_000L) {
-            String.format(Locale.FRANCE, "%.1f s", timeNs / 1e9)
+            String.format(Locale.getDefault(), "%.1f s", timeNs / 1e9)
         } else {
             "1/${(1e9 / timeNs.coerceAtLeast(1L)).roundToInt()} s"
         }

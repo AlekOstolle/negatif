@@ -225,6 +225,7 @@ class Skin(private val ctx: Context) {
 
     /** Titre : premier mot en gras, la suite en serif italique. */
     fun lockup(text: String): CharSequence {
+        if (text.isEmpty()) return text // fenêtre sans titre
         val sb = SpannableStringBuilder(text)
         val i = text.indexOf(' ')
         val end = if (i < 0) text.length else i
@@ -338,13 +339,13 @@ class Skin(private val ctx: Context) {
 
     // ------------------------------------------------------------ boîtes de dialogue
 
-    /** À appeler juste après show(). */
     /** Nouveau titre d'une fenêtre déjà habillée (même style que dialog()). */
     fun retitle(d: AlertDialog, title: String) {
         val titleId = ctx.resources.getIdentifier("alertTitle", "id", ctx.packageName)
         if (titleId != 0) d.findViewById<TextView>(titleId)?.text = lockup(title)
     }
 
+    /** À appeler juste après show(). */
     fun dialog(d: AlertDialog) {
         val inset = dpi(16f)
         d.window?.setBackgroundDrawable(InsetDrawable(GradientDrawable().apply { setColor(panel) }, inset))
