@@ -16,7 +16,6 @@
     <string name="cd_cancel">Annuler</string>
     <string name="cd_close">Fermer</string>
     <string name="cd_contrast">Contraste</string>
-    <string name="cd_format">Format %1$s</string>
     <string name="cd_level">Niveau</string>
     <string name="cd_quality">Qualité JPEG</string>
     <string name="cd_delete">Supprimer</string>
@@ -108,7 +107,7 @@
     <string name="pro_active">Pro</string>
     <string name="pro_buy">Débloquer Pro</string>
     <string name="pro_buy_price">Débloquer Pro · %1$s</string>
-    <string name="pro_message">Débloque tout ce qui porte un cadenas : minuteur, déclenchement stable et voix, profils illimités, planche contact, import, RAW, qualité JPEG, exposition bloquée et niveau.\n\nAchat unique, sans abonnement.</string>
+    <string name="pro_message">Débloque tout ce qui est grisé : minuteur, déclenchement stable et voix, profils custom et modification des profils, planche contact, import, RAW, qualité JPEG, exposition bloquée et niveau.\n\nAchat unique, sans abonnement.</string>
     <string name="pro_title">Négatif Pro</string>
     <string name="profile_bw">N&amp;B</string>
     <string name="profile_inverted">Inversé</string>
@@ -130,11 +129,13 @@
     <string name="set_trigger">Déclencheur</string>
     <string name="set_pro_section">Pro</string>
     <string name="set_level">Niveau</string>
+    <string name="profile_custom">Profil custom</string>
+    <string name="custom_title">Profil custom</string>
+    <string name="custom_message">Avec Pro, crée tes propres profils : mesure le support de ta pellicule à la pipette, règle l’exposition, le contraste, la saturation et la balance des blancs, et garde chacun sous son nom.\n\nC-41, ECN-2 et N&amp;B deviennent aussi modifiables.</string>
     <string name="set_raw">RAW (DNG)</string>
     <string name="raw_hint">Négatif brut enregistré à côté de chaque photo, à inverser dans Lightroom. Fichiers lourds, téléphone compatible nécessaire.</string>
     <string name="raw_unsupported">Ce téléphone ne permet pas le RAW.</string>
     <string name="set_sound">Son du déclencheur</string>
-    <string name="format_auto">Auto</string>
     <string name="settings_title">Réglages</string>
     <string name="share_all">Tout, avec les négatifs</string>
     <string name="share_positives">Positifs, pochette et planche</string>

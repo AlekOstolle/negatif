@@ -146,13 +146,6 @@ object Presets {
             contrast = 1.1f
             saturation = 1.15f
         },
-        Profile(newId(), ctx.getString(R.string.profile_bw)).apply {
-            base = floatArrayOf(0.86f, 0.86f, 0.86f)
-            lo = floatArrayOf(0.02f, 0.02f, 0.02f)
-            hi = floatArrayOf(0.75f, 0.75f, 0.75f)
-            contrast = 1.15f
-            saturation = 0f
-        },
         Profile(newId(), "ECN-2").apply {
             base = floatArrayOf(0.84f, 0.45f, 0.27f)
             lo = floatArrayOf(0.02f, 0.02f, 0.02f)
@@ -160,7 +153,22 @@ object Presets {
             contrast = 1.05f
             saturation = 1.1f
         },
+        Profile(newId(), ctx.getString(R.string.profile_bw)).apply {
+            base = floatArrayOf(0.86f, 0.86f, 0.86f)
+            lo = floatArrayOf(0.02f, 0.02f, 0.02f)
+            hi = floatArrayOf(0.75f, 0.75f, 0.75f)
+            contrast = 1.15f
+            saturation = 0f
+        },
     )
+
+    /** Rang des profils de départ dans la rangée (C-41, ECN-2, N&B), quelle que soit la langue de création. */
+    fun starterRank(p: Profile): Int = when (p.name) {
+        "C-41" -> 0
+        "ECN-2" -> 1
+        "N&B", "B&W" -> 2
+        else -> 3
+    }
 }
 
 object ColorMath {

@@ -19,8 +19,7 @@ class ProfileStore(context: Context) {
         val raw = prefs.getString(KEY_PROFILES, null)
         val starters = Presets.starters(context) { newId() }
         if (raw == null) {
-            // Premier lancement : 3 profils perso (le maximum de la version gratuite),
-            // un par type de négatif.
+            // Premier lancement : un profil par type de négatif (C-41, ECN-2, N&B).
             customs += starters
             saveProfiles()
         } else {
@@ -36,6 +35,13 @@ class ProfileStore(context: Context) {
                     p.setFrom(starters[i])
                     changed = true
                 }
+            }
+            // Ordre de la rangée : C-41, ECN-2, N&B, puis les profils custom dans leur ordre de création.
+            val sorted = customs.sortedBy { Presets.starterRank(it) }
+            if (sorted != customs) {
+                customs.clear()
+                customs += sorted
+                changed = true
             }
             if (changed) saveProfiles()
         }
@@ -61,9 +67,6 @@ class ProfileStore(context: Context) {
     fun newId(): String = "c_" + UUID.randomUUID().toString().take(8)
 
     companion object {
-        /** Profils perso autorisés sans Pro. */
-        const val FREE_CUSTOM_PROFILES = 3
-
         private val OLD_NAME = Regex("Perso [1-3]")
         private const val KEY_PROFILES = "profiles"
         private const val KEY_SELECTED = "selected"

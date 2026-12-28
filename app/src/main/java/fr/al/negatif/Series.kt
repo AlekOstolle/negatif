@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Environment
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.util.UUID
 
 /** Une série (planche) = un dossier à part dans Images/Negatif. */
@@ -97,11 +98,23 @@ class SeriesStore(private val context: Context) {
         val name = clean(rawName).ifEmpty { suggestName() }
         var folder = name
         var k = 2
-        while (all.any { it.folder.equals(folder, ignoreCase = true) }) folder = "$name ${k++}"
+        while (folderTaken(folder)) folder = "$name ${k++}"
         val s = Series("s_" + UUID.randomUUID().toString().take(8), name, folder)
         all += s
         save()
         return s
+    }
+
+    /**
+     * Dossier déjà pris : par une série de la liste, ou présent dans Images/Negatif (série retirée,
+     * ancienne installation). Sinon les nouvelles photos prendraient les noms des anciennes.
+     */
+    private fun folderTaken(folder: String): Boolean {
+        if (all.any { it.folder.equals(folder, ignoreCase = true) }) return true
+        if (Media.hasFiles(context, "${Environment.DIRECTORY_PICTURES}/Negatif/$folder")) return true
+        @Suppress("DEPRECATION")
+        val root = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES)
+        return runCatching { File(root, "Negatif/$folder").exists() }.getOrDefault(false)
     }
 
     /** Retire la série de la liste (les photos restent dans la galerie). */

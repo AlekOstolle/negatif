@@ -13,16 +13,6 @@ enum class TriggerMode(val icon: Int, val title: Int, val hint: Int) {
     fun next(): TriggerMode = entries[(ordinal + 1) % entries.size]
 }
 
-/** Format du film : libellé et proportions de la vue (grand côté / petit côté), 0 = détection libre. */
-enum class FilmFormat(val label: String, val ratio: Float) {
-    AUTO("", 0f),
-    F135("24×36", 1.5f),
-    HALF("18×24", 24f / 18f),
-    F645("6×4,5", 56f / 41.5f),
-    F66("6×6", 1f),
-    F67("6×7", 69f / 56f),
-}
-
 /** Réglages de l'appli, sauvegardés à chaque changement. */
 class Settings(context: Context) {
 
@@ -55,11 +45,11 @@ class Settings(context: Context) {
             prefs.edit().putBoolean(K_CROP, value).apply()
         }
 
-    /** Marge du recadrage en % : positive = garde plus autour, négative = rogne plus. */
-    var cropMarginPct: Float = prefs.getFloat(K_MARGIN, 0f)
+    /** Marge du recadrage en mm sur le film : positive = garde plus autour, négative = rogne plus. */
+    var cropMarginMm: Float = prefs.getFloat(K_MARGIN_MM, 0f)
         set(value) {
             field = value
-            prefs.edit().putFloat(K_MARGIN, value).apply()
+            prefs.edit().putFloat(K_MARGIN_MM, value).apply()
         }
 
     /** true = négatif + positif, false = positif seul. (Même clé que la version 1.) */
@@ -96,15 +86,6 @@ class Settings(context: Context) {
         set(value) {
             field = value.coerceIn(-6, 6)
             prefs.edit().putInt(K_EXP_COMP, field).apply()
-        }
-
-    /** Format du film, pour aider le recadrage automatique. */
-    var format: FilmFormat = runCatching {
-        FilmFormat.valueOf(prefs.getString(K_FORMAT, null) ?: FilmFormat.AUTO.name)
-    }.getOrDefault(FilmFormat.AUTO)
-        set(value) {
-            field = value
-            prefs.edit().putString(K_FORMAT, value.name).apply()
         }
 
     /** Son du déclencheur. */
@@ -151,7 +132,6 @@ class Settings(context: Context) {
         }
 
     private companion object {
-        const val K_FORMAT = "film_format"
         const val K_SOUND = "shutter_sound"
         const val K_LEVEL = "level"
         const val K_LEVEL_REF = "level_ref"
@@ -166,7 +146,7 @@ class Settings(context: Context) {
         const val K_INTERVAL = "interval_sec"
         const val K_STABLE = "stable_ms"
         const val K_CROP = "auto_crop"
-        const val K_MARGIN = "crop_margin"
+        const val K_MARGIN_MM = "crop_margin_mm"
         const val K_NEGATIVE = "save_original"
     }
 }

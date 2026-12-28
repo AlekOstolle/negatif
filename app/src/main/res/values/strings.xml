@@ -19,7 +19,6 @@
     <string name="cd_cancel">Cancel</string>
     <string name="cd_close">Close</string>
     <string name="cd_contrast">Contrast</string>
-    <string name="cd_format">Format %1$s</string>
     <string name="cd_level">Level</string>
     <string name="cd_quality">JPEG quality</string>
     <string name="cd_delete">Delete</string>
@@ -111,7 +110,7 @@
     <string name="pro_active">Pro</string>
     <string name="pro_buy">Unlock Pro</string>
     <string name="pro_buy_price">Unlock Pro · %1$s</string>
-    <string name="pro_message">Unlocks everything marked with a lock: timer, steady and voice triggers, unlimited profiles, contact sheet, import, RAW, JPEG quality, exposure lock and level.\n\nOne-time purchase, no subscription.</string>
+    <string name="pro_message">Unlocks everything greyed out: timer, steady and voice triggers, custom profiles and profile editing, contact sheet, import, RAW, JPEG quality, exposure lock and level.\n\nOne-time purchase, no subscription.</string>
     <string name="pro_title">Négatif Pro</string>
     <string name="profile_bw">B&amp;W</string>
     <string name="profile_inverted">Inverted</string>
@@ -133,11 +132,13 @@
     <string name="set_trigger">Trigger</string>
     <string name="set_pro_section">Pro</string>
     <string name="set_level">Level</string>
+    <string name="profile_custom">Custom profile</string>
+    <string name="custom_title">Custom profile</string>
+    <string name="custom_message">With Pro, make your own profiles: measure your film base with the pipette, set exposure, contrast, saturation and white balance, and keep each one under its own name.\n\nC-41, ECN-2 and B&amp;W become editable too.</string>
     <string name="set_raw">RAW (DNG)</string>
     <string name="raw_hint">Raw negative saved next to each photo, to invert in Lightroom. Heavy files, compatible phone required.</string>
     <string name="raw_unsupported">This phone can’t save RAW.</string>
     <string name="set_sound">Shutter sound</string>
-    <string name="format_auto">Auto</string>
     <string name="settings_title">Settings</string>
     <string name="share_all">Everything, with negatives</string>
     <string name="share_positives">Positives, cover and sheet</string>

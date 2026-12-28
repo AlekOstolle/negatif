@@ -40,10 +40,7 @@ import android.os.SystemClock
 import android.provider.MediaStore
 import android.text.Editable
 import android.text.InputType
-import android.text.SpannableString
-import android.text.Spanned
 import android.text.TextWatcher
-import android.text.style.ImageSpan
 import android.util.Size
 import android.view.GestureDetector
 import android.view.Gravity
@@ -192,8 +189,6 @@ class MainActivity : AppCompatActivity() {
     private val thumbExecutor: ExecutorService = Executors.newSingleThreadExecutor()
     @Volatile
     private var cropPreviewOn = false
-    @Volatile
-    private var cropRatio = 0f // proportions du format choisi, lues par le thread d'analyse
     private var lastCropAt = 0L   // thread d'analyse
     private var lastCropSeen = 0L // thread principal
 
@@ -717,12 +712,16 @@ class MainActivity : AppCompatActivity() {
             val now = SystemClock.elapsedRealtime()
             val needCrop = cropPreviewOn && now - lastCropAt > 150
             if (!needSharp && !needCrop) return
-            val grid = lumaGrid(image)
-            if (needSharp && sharp.process(grid.lum, now)) runOnUiThread { onSharpShot() }
+            if (needSharp) {
+                val grid = lumaGrid(image, 160)
+                if (sharp.process(grid.lum, now)) runOnUiThread { onSharpShot() }
+            }
             if (needCrop) {
+                // Grille plus fine pour le recadrage : les bandes de séparation n'y font que quelques pixels.
                 lastCropAt = now
-                val r = AutoCrop.detect(grid.lum, grid.w, grid.h, cropRatio)
-                runOnUiThread { updateCropOverlay(r) }
+                val grid = lumaGrid(image, 320)
+                val r = AutoCrop.detect(grid.lum, grid.w, grid.h)
+                runOnUiThread { updateCropOverlay(r, grid.w, grid.h) }
             }
         } catch (e: Exception) {
             // une trame ratée n'a pas d'importance
@@ -734,15 +733,17 @@ class MainActivity : AppCompatActivity() {
     private class Grid(val lum: IntArray, val w: Int, val h: Int)
 
     /** Luminance moyennée par blocs (~160x120), tournée dans le sens de l'aperçu. */
-    private fun lumaGrid(image: ImageProxy): Grid {
+    /** Luminance réduite de l'image d'analyse, [long] pixels sur le grand côté, tournée comme l'aperçu. */
+    private fun lumaGrid(image: ImageProxy, long: Int): Grid {
         val plane = image.planes[0]
         val buf = plane.buffer
         val rowStride = plane.rowStride
         val pixelStride = plane.pixelStride
         val w = image.width
         val h = image.height
-        val sw = if (w >= h) 160 else 120
-        val sh = if (w >= h) 120 else 160
+        val short = long * 3 / 4
+        val sw = if (w >= h) long else short
+        val sh = if (w >= h) short else long
         val bw = max(1, w / sw)
         val bh = max(1, h / sh)
         val src = IntArray(sw * sh)
@@ -786,7 +787,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun updateCropOverlay(r: FloatArray?) {
+    private fun updateCropOverlay(r: FloatArray?, gw: Int, gh: Int) {
         if (!cropPreviewOn) {
             cropOverlay.rect = null
             return
@@ -797,13 +798,12 @@ class MainActivity : AppCompatActivity() {
             return
         }
         lastCropSeen = now
-        val m = AutoCrop.withMargin(r, settings.cropMarginPct)
+        val m = AutoCrop.withMargin(r, settings.cropMarginMm, gw, gh)
         val old = cropOverlay.rect
         cropOverlay.rect = if (old == null) m else FloatArray(4) { old[it] * 0.6f + m[it] * 0.4f }
     }
 
     private fun refreshCropPreview() {
-        cropRatio = settings.format.ratio
         cropPreviewOn = settings.autoCrop && editing == null
         if (!cropPreviewOn) cropOverlay.rect = null
     }
@@ -958,7 +958,7 @@ class MainActivity : AppCompatActivity() {
             profileScroll.smoothScrollTo(max(0, chip.left - (profileScroll.width - chip.width) / 2), 0)
         }
         // Une fois : dire qu'on retouche le profil en le touchant à nouveau (crayon)
-        if (p.editable && !settings.editHintShown) {
+        if (canEdit(p) && !settings.editHintShown) {
             settings.editHintShown = true
             toast(R.string.hint_edit_profile)
         }
@@ -970,31 +970,36 @@ class MainActivity : AppCompatActivity() {
             val chip = makeChip(p.name)
             chip.tag = p.id
             chip.isSelected = p.id == store.selectedId
-            // Profil perso déjà choisi : un nouvel appui (sur le crayon) l'ouvre.
+            // Profil déjà choisi : un nouvel appui (sur le crayon) l'ouvre ; sans Pro, on explique.
             chip.setOnClickListener {
-                if (p.editable && p.id == store.selectedId) openEditor(p.copyAs(), p) else selectProfile(p)
+                when {
+                    p.id != store.selectedId -> selectProfile(p)
+                    canEdit(p) -> openEditor(p.copyAs(), p)
+                    p.editable -> showCustomInfo()
+                }
             }
             if (p.editable) {
                 chip.setOnLongClickListener {
-                    openEditor(p.copyAs(), p)
+                    if (canEdit(p)) openEditor(p.copyAs(), p) else showCustomInfo()
                     true
                 }
             }
             profileRow.addView(chip)
         }
         refreshChipIcons()
-        val plus = makeChip("+")
-        plus.contentDescription = getString(R.string.cd_new_profile)
-        if (!canAddCustom()) plus.setCompoundDrawablesRelative(null, null, smallIcon(R.drawable.ic_lock, 14), null)
-        plus.setOnClickListener {
-            if (canAddCustom()) {
+        // « Profil custom » : crée un profil avec Pro ; sans Pro (grisé), explique ce qu'on peut faire.
+        val custom = makeChip(getString(R.string.profile_custom))
+        custom.contentDescription = getString(R.string.cd_new_profile)
+        custom.alpha = if (proActive()) 1f else LOCKED_ALPHA
+        custom.setOnClickListener {
+            if (proActive()) {
                 val src = store.selected()
                 openEditor(src.copyAs(store.newId(), getString(R.string.profile_new_name, store.customs.size + 1), false), null)
             } else {
-                showProDialog()
+                showCustomInfo()
             }
         }
-        profileRow.addView(plus)
+        profileRow.addView(custom)
     }
 
     /** Crayon sur le profil choisi quand il est modifiable (Normal et Inversé ne le sont pas). */
@@ -1002,7 +1007,7 @@ class MainActivity : AppCompatActivity() {
         for (i in 0 until profileRow.childCount) {
             val chip = profileRow.getChildAt(i) as? TextView ?: continue
             val p = (chip.tag as? String)?.let { store.find(it) } ?: continue
-            val pencil = if (p.editable && p.id == store.selectedId) smallIcon(R.drawable.ic_edit, 14) else null
+            val pencil = if (canEdit(p) && p.id == store.selectedId) smallIcon(R.drawable.ic_edit, 14) else null
             chip.setCompoundDrawablesRelative(null, null, pencil, null)
         }
     }
@@ -1045,7 +1050,7 @@ class MainActivity : AppCompatActivity() {
             if (w.name.isBlank()) w.name = getString(R.string.profile_unnamed)
             val target = editingTarget
             if (target == null) {
-                if (!canAddCustom()) {
+                if (!proActive()) {
                     showProDialog()
                     return
                 }
@@ -1186,7 +1191,6 @@ class MainActivity : AppCompatActivity() {
         set: (Float) -> Unit,
         format: (Float) -> String,
         tint: Boolean = true,
-        locked: Boolean = false,
         onChange: () -> Unit,
     ): () -> Unit {
         val row = LinearLayout(this).apply {
@@ -1228,7 +1232,7 @@ class MainActivity : AppCompatActivity() {
             override fun onStartTrackingTouch(seekBar: SeekBar) {}
             override fun onStopTrackingTouch(seekBar: SeekBar) {}
         })
-        if (default != null && !locked) {
+        if (default != null) {
             img.setOnClickListener {
                 set(default)
                 refresh()
@@ -1236,20 +1240,6 @@ class MainActivity : AppCompatActivity() {
             }
         }
         refresh()
-        if (locked) {
-            // Réservé à Pro : curseur grisé, cadenas or à la place de la valeur, un appui ouvre l'offre.
-            bar.isEnabled = false
-            img.alpha = 0.45f
-            bar.alpha = 0.45f
-            value.text = ""
-            value.setCompoundDrawablesRelative(null, null, smallIcon(R.drawable.ic_lock, 14), null)
-            value.compoundDrawableTintList = android.content.res.ColorStateList.valueOf(skin.gold)
-            row.setOnClickListener { showProDialog() }
-            bar.setOnTouchListener { _, e ->
-                if (e.action == android.view.MotionEvent.ACTION_UP) showProDialog()
-                true
-            }
-        }
         parent.addView(row, fullWidth())
         return { refresh() }
     }
@@ -1362,7 +1352,7 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(20), dp(4), dp(20), dp(12))
         }
 
-        // Déclencheur : une tuile par mode (cadenas or = Pro), la phrase du mode choisi et son réglage
+        // Déclencheur : une tuile par mode (grisée = Pro), la phrase du mode choisi et son réglage
         val modeBefore = settings.mode
         box.addView(sectionTitle(R.string.set_trigger), fullWidth(top = 6))
         val modes = TriggerMode.entries
@@ -1378,8 +1368,6 @@ class MainActivity : AppCompatActivity() {
         val modeHint = TextView(this).apply {
             gravity = Gravity.CENTER
             skin.help(this)
-            compoundDrawableTintList = android.content.res.ColorStateList.valueOf(skin.gold)
-            compoundDrawablePadding = dp(6)
             setPadding(0, dp(8), 0, 0)
         }
         box.addView(modeHint, fullWidth())
@@ -1398,16 +1386,20 @@ class MainActivity : AppCompatActivity() {
             modeTiles.forEachIndexed { i, t ->
                 val m = modes[i]
                 t.isSelected = settings.mode == m
-                t.findViewWithTag<View>(LOCK_TAG)?.visibility = if (isLocked(m)) View.VISIBLE else View.GONE
+                t.alpha = if (isLocked(m)) LOCKED_ALPHA else 1f
             }
             val locked = isLocked(settings.mode)
             modeHint.text = getString(settings.mode.hint)
-            modeHint.setCompoundDrawablesRelative(if (locked) smallIcon(R.drawable.ic_lock, 14) else null, null, null, null)
+            for (b in listOf(intervalBox, sharpBox)) {
+                b.alpha = if (locked) LOCKED_ALPHA else 1f
+                b.isEnabled = !locked
+            }
             intervalBox.visibility = if (settings.mode == TriggerMode.INTERVAL) View.VISIBLE else View.GONE
             sharpBox.visibility = if (settings.mode == TriggerMode.SHARP) View.VISIBLE else View.GONE
         }
         modeTiles.forEachIndexed { i, t ->
             t.setOnClickListener {
+                if (isLocked(modes[i])) return@setOnClickListener showProDialog()
                 settings.mode = modes[i]
                 refreshModes()
             }
@@ -1416,16 +1408,15 @@ class MainActivity : AppCompatActivity() {
 
         box.addView(divider())
 
-        // Recadrage automatique : format du film et marge
+        // Recadrage automatique et sa marge, en mm sur le film (toucher l'icône : 0)
         val marginBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         box.addView(settingRow(R.drawable.ic_crop, R.string.set_autocrop, settings.autoCrop) { on ->
             settings.autoCrop = on
             marginBox.visibility = if (on) View.VISIBLE else View.GONE
         })
-        marginBox.addView(formatRow(), fullWidth(top = 6))
-        iconSlider(marginBox, drawable(R.drawable.ic_crop_free), R.string.cd_margin, -5f, 10f, 30, 0f,
-            { settings.cropMarginPct }, { settings.cropMarginPct = it },
-            { String.format(Locale.US, "%+.1f %%", it) }) {}
+        iconSlider(marginBox, drawable(R.drawable.ic_crop_free), R.string.cd_margin, -1.5f, 3f, 45, 0f,
+            { settings.cropMarginMm }, { settings.cropMarginMm = it },
+            { String.format(Locale.US, "%+.1f mm", it) }) {}
         marginBox.visibility = if (settings.autoCrop) View.VISIBLE else View.GONE
         box.addView(marginBox, fullWidth())
 
@@ -1443,52 +1434,32 @@ class MainActivity : AppCompatActivity() {
 
         box.addView(divider())
 
-        // ---- Pro : qualité, exposition bloquée et sa correction, niveau. Cadenas or tant que Pro n'est pas acheté.
+        // ---- Pro : qualité, RAW, exposition bloquée et sa correction, niveau. Sans Pro, tout le bloc
+        // est grisé et un appui n'importe où dessus ouvre l'offre.
         val isPro = pro.isPro
-        box.addView(sectionTitle(R.string.set_pro_section).apply {
-            if (!isPro) {
-                setCompoundDrawablesRelative(smallIcon(R.drawable.ic_lock, 14), null, null, null)
-                compoundDrawableTintList = android.content.res.ColorStateList.valueOf(skin.gold)
-                compoundDrawablePadding = dp(6)
-                setTextColor(skin.gold)
-            }
-        }, fullWidth(top = 4))
+        box.addView(sectionTitle(R.string.set_pro_section).apply { setTextColor(skin.gold) }, fullWidth(top = 4))
+        val proBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 
         // Qualité JPEG (toucher l'icône : 95)
-        iconSlider(box, drawable(R.drawable.ic_high_quality), R.string.cd_quality, 80f, 100f, 20, 95f,
+        iconSlider(proBox, drawable(R.drawable.ic_high_quality), R.string.cd_quality, 80f, 100f, 20, 95f,
             { if (isPro) settings.jpegQuality.toFloat() else 95f }, {
                 settings.jpegQuality = it.roundToInt()
                 applyQuality()
-            }, { "${it.roundToInt()}" }, locked = !isPro) {}
+            }, { "${it.roundToInt()}" }) {}
 
         // RAW (DNG) : négatif brut à côté de chaque photo ; petit message (lourd, téléphone compatible)
-        lateinit var rawSwitch: SwitchCompat
         val rawRow = settingRow(R.drawable.ic_raw_on, R.string.set_raw, settings.raw && isPro && rawSupported != false) { on ->
-            if (on && !isPro) {
-                rawSwitch.isChecked = false
-                showProDialog()
-                return@settingRow
-            }
             settings.raw = on
         }
-        rawSwitch = rawRow.getChildAt(rawRow.childCount - 1) as SwitchCompat
-        if (!isPro) rawSwitch.text = withLock(getString(R.string.set_raw))
-        if (rawSupported == false) rawSwitch.isEnabled = false
-        box.addView(rawRow)
-        box.addView(helpText(getString(if (rawSupported == false) R.string.raw_unsupported else R.string.raw_hint)).apply {
+        if (rawSupported == false) (rawRow.getChildAt(rawRow.childCount - 1) as SwitchCompat).isEnabled = false
+        proBox.addView(rawRow)
+        proBox.addView(helpText(getString(if (rawSupported == false) R.string.raw_unsupported else R.string.raw_hint)).apply {
             setPadding(dp(38), 0, 0, dp(2))
         }, fullWidth())
 
         // Exposition bloquée + correction
         lateinit var expoSwitch: SwitchCompat
         val expoRow = settingRow(R.drawable.ic_keep, R.string.set_lock_exposure, currentExposure() != null) { on ->
-            if (!isPro) {
-                if (on) {
-                    expoSwitch.isChecked = false
-                    showProDialog()
-                }
-                return@settingRow
-            }
             if (on == (currentExposure() != null)) return@settingRow
             if (on) {
                 if (!lockExposureNow(quiet = true)) expoSwitch.isChecked = false
@@ -1497,26 +1468,17 @@ class MainActivity : AppCompatActivity() {
             }
         }
         expoSwitch = expoRow.getChildAt(expoRow.childCount - 1) as SwitchCompat
-        if (!isPro) expoSwitch.text = withLock(getString(R.string.set_lock_exposure))
-        box.addView(expoRow)
-        iconSlider(box, drawable(R.drawable.ic_exposure), R.string.cd_exposure_value, -2f, 2f, 12, 0f,
+        proBox.addView(expoRow)
+        iconSlider(proBox, drawable(R.drawable.ic_exposure), R.string.cd_exposure_value, -2f, 2f, 12, 0f,
             { expComp() / 3f }, { settings.expComp = (it * 3).roundToInt() },
-            { String.format(Locale.US, "%+.1f", it) }, locked = !isPro) { applyCameraOptions() }
+            { String.format(Locale.US, "%+.1f", it) }) { applyCameraOptions() }
 
         // Niveau à bulle
-        lateinit var levelSwitch: SwitchCompat
-        val levelRow = settingRow(R.drawable.ic_adjust, R.string.set_level, settings.level && isPro) { on ->
-            if (on && !isPro) {
-                levelSwitch.isChecked = false
-                showProDialog()
-                return@settingRow
-            }
+        proBox.addView(settingRow(R.drawable.ic_adjust, R.string.set_level, settings.level && isPro) { on ->
             settings.level = on
             refreshLevel()
-        }
-        levelSwitch = levelRow.getChildAt(levelRow.childCount - 1) as SwitchCompat
-        if (!isPro) levelSwitch.text = withLock(getString(R.string.set_level))
-        box.addView(levelRow)
+        })
+        box.addView(if (isPro) proBox else lockedGroup(proBox), fullWidth())
 
         // Achat, ou Pro actif
         if (isPro) {
@@ -1579,50 +1541,15 @@ class MainActivity : AppCompatActivity() {
 
     private var settingsDialog: AlertDialog? = null
 
-    /** Format du film : une rangée de boutons (Auto, 24x36, 18x24, 6x4,5, 6x6, 6x7). */
-    private fun formatRow(): LinearLayout {
-        val row = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        row.addView(ImageView(this).apply {
-            setImageResource(R.drawable.ic_aspect_ratio)
-            imageTintList = android.content.res.ColorStateList.valueOf(skin.text)
-            scaleType = ImageView.ScaleType.CENTER
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        }, LinearLayout.LayoutParams(dp(32), dp(36)))
-        val buttons = FilmFormat.entries.mapIndexed { i, f ->
-            TextView(this).apply {
-                text = if (f == FilmFormat.AUTO) getString(R.string.format_auto) else f.label
-                gravity = Gravity.CENTER
-                isClickable = true
-                isFocusable = true
-                contentDescription = getString(R.string.cd_format, text)
-                skin.button(this)
-                textSize = 11f
-                letterSpacing = 0.02f
-                setPadding(0, dp(10), 0, dp(10))
-                isSelected = settings.format == f
-            }.also { row.addView(it, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginStart = dp(if (i == 0) 6 else 4)
-            }) }
-        }
-        buttons.forEachIndexed { i, b ->
-            b.setOnClickListener {
-                settings.format = FilmFormat.entries[i]
-                buttons.forEachIndexed { j, o -> o.isSelected = i == j }
-                refreshCropPreview()
-            }
-        }
-        return row
-    }
-
-    /** Libellé suivi d'un petit cadenas or (fonction Pro). */
-    private fun withLock(label: String): CharSequence {
-        val lock = smallIcon(R.drawable.ic_lock, 14).apply { setTint(skin.gold) }
-        return SpannableString("$label  ").apply {
-            setSpan(ImageSpan(lock, ImageSpan.ALIGN_CENTER), length - 1, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        }
+    /** Bloc Pro sans Pro : grisé (texte et boutons), un voile transparent ouvre l'offre au moindre appui. */
+    private fun lockedGroup(content: View): View = FrameLayout(this).apply {
+        content.alpha = LOCKED_ALPHA
+        addView(content, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        addView(View(this@MainActivity).apply {
+            isClickable = true
+            contentDescription = getString(R.string.pro_title)
+            setOnClickListener { showProDialog() }
+        }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
     }
 
     private fun sectionTitle(text: Int): TextView = TextView(this).apply {
@@ -1630,12 +1557,13 @@ class MainActivity : AppCompatActivity() {
         skin.section(this)
     }
 
-    /** Tuile : icône, petit libellé, cadenas or en haut à droite quand c'est réservé à Pro. */
+    /** Tuile : icône et petit libellé ; grisée quand c'est réservé à Pro. */
     private fun tileView(icon: Int, caption: String, locked: Boolean): FrameLayout {
         val box = FrameLayout(this).apply {
             isClickable = true
             isFocusable = true
             contentDescription = if (locked) getString(R.string.mode_pro, caption) else caption
+            alpha = if (locked) LOCKED_ALPHA else 1f
         }
         val inner = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1653,17 +1581,7 @@ class MainActivity : AppCompatActivity() {
             topMargin = dp(6)
         })
         box.addView(inner, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        val lock = ImageView(this).apply {
-            setImageResource(R.drawable.ic_lock)
-            tag = LOCK_TAG
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            visibility = if (locked) View.VISIBLE else View.GONE
-        }
-        box.addView(lock, FrameLayout.LayoutParams(dp(15), dp(15), Gravity.TOP or Gravity.END).apply {
-            topMargin = dp(5)
-            marginEnd = dp(5)
-        })
-        skin.tile(box, img, text, lock)
+        skin.tile(box, img, text)
         return box
     }
 
@@ -1776,7 +1694,21 @@ class MainActivity : AppCompatActivity() {
     /** Minuteur, image nette et voix sont réservés à Pro. */
     private fun isLocked(mode: TriggerMode): Boolean = mode != TriggerMode.MANUAL && !pro.isPro
 
-    private fun canAddCustom(): Boolean = pro.isPro || store.customs.size < FREE_PROFILES
+    /** Modifier un profil (C-41, ECN-2, N&B ou custom) est réservé à Pro ; Normal et Inversé ne se modifient pas. */
+    private fun canEdit(p: Profile): Boolean = p.editable && proActive()
+
+    /** Version gratuite : ce que permettent les profils custom, et l'offre Pro. */
+    private fun showCustomInfo() {
+        val price = pro.price
+        AlertDialog.Builder(this)
+            .setTitle(R.string.custom_title)
+            .setMessage(R.string.custom_message)
+            .setPositiveButton(if (price != null) getString(R.string.pro_buy_price, price) else getString(R.string.pro_buy)) { _, _ ->
+                if (!pro.buy()) toast(R.string.err_pro_store)
+            }
+            .setNegativeButton(R.string.action_later, null)
+            .showSkinned()
+    }
 
     private fun onProChanged() {
         if (isDestroyed) return
@@ -1851,13 +1783,24 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(4), dp(16), dp(8))
         }
-        val current = seriesStore.current()
         val dialog = AlertDialog.Builder(this)
-            .setTitle(current?.name ?: getString(R.string.series_title))
+            .setTitle(seriesStore.current()?.name ?: getString(R.string.series_title))
             .setView(ScrollView(this).apply { addView(list) })
             .setPositiveButton(R.string.series_new) { _, _ -> openNewSeries() }
             .setNegativeButton(R.string.action_close, null)
             .create()
+        fillSeriesMenu(dialog, list)
+        dialog.show()
+        skin.dialog(dialog)
+    }
+
+    /** Contenu du menu des séries, refait sur place quand on choisit une autre série (le menu reste ouvert). */
+    private fun fillSeriesMenu(dialog: AlertDialog, list: LinearLayout) {
+        list.removeAllViews()
+        val current = seriesStore.current()
+        val title = current?.name ?: getString(R.string.series_title)
+        dialog.setTitle(title)
+        if (dialog.isShowing) skin.retitle(dialog, title) // à l'ouverture, skin.dialog() s'en charge
 
         // Vues de la série, en bande : toucher une vue la retouche, appui long pour les autres actions
         if (current != null) {
@@ -1949,8 +1892,10 @@ class MainActivity : AppCompatActivity() {
         for (s in seriesStore.all.asReversed()) {
             list.addView(listRow(skin.nameAndCount(s.name, s.count.toString()), s.id == current?.id, icon = true).apply {
                 setOnClickListener {
-                    dialog.dismiss()
-                    switchSeries(s)
+                    if (s.id != current?.id) {
+                        switchSeries(s)
+                        fillSeriesMenu(dialog, list)
+                    }
                 }
                 setOnLongClickListener {
                     dialog.dismiss()
@@ -1961,12 +1906,12 @@ class MainActivity : AppCompatActivity() {
         }
         list.addView(listRow(getString(R.string.series_none_row), current == null).apply {
             setOnClickListener {
-                dialog.dismiss()
-                switchSeries(null)
+                if (current != null) {
+                    switchSeries(null)
+                    fillSeriesMenu(dialog, list)
+                }
             }
         })
-        dialog.show()
-        skin.dialog(dialog)
     }
 
     private fun switchSeries(s: Series?) {
@@ -2344,7 +2289,7 @@ class MainActivity : AppCompatActivity() {
             val b = editor.bitmap ?: return@iconButton
             if (!editor.isEnabled) return@iconButton
             if (!fromNegative) return@iconButton toast(R.string.err_auto_crop_negative)
-            val found = EditRender.detectCrop(b, angle, settings.cropMarginPct, settings.format.ratio)
+            val found = EditRender.detectCrop(b, angle, settings.cropMarginMm)
                 ?: return@iconButton toast(R.string.err_frame_not_found)
             crop = found
             editor.crop = found.copyOf()
@@ -2506,7 +2451,7 @@ class MainActivity : AppCompatActivity() {
     private class ShotJob(
         val matrix: ColorMatrix?,
         val crop: Boolean,
-        val marginPct: Float,
+        val marginMm: Float,
         val saveNegative: Boolean,
         val rotation: Int,
         val mirror: Boolean,
@@ -2517,7 +2462,6 @@ class MainActivity : AppCompatActivity() {
         val index: Int,
         val replace: Boolean,
         val profileId: String? = null,
-        val ratio: Float = 0f,
         val rawName: String? = null, // DNG du négatif à enregistrer à côté (null = pas de RAW)
     )
 
@@ -2549,7 +2493,7 @@ class MainActivity : AppCompatActivity() {
         return ShotJob(
             matrix = ColorMath.matrix(store.selected()),
             crop = settings.autoCrop,
-            marginPct = settings.cropMarginPct,
+            marginMm = settings.cropMarginMm,
             saveNegative = settings.saveNegative,
             rotation = currentRotation(),
             mirror = currentMirror(),
@@ -2560,7 +2504,6 @@ class MainActivity : AppCompatActivity() {
             index = index,
             replace = replace,
             profileId = store.selectedId,
-            ratio = settings.format.ratio,
             rawName = if (boundRaw) "${stem}_raw.dng" else null,
         )
     }
@@ -2710,7 +2653,7 @@ class MainActivity : AppCompatActivity() {
                 val c = px[i]
                 (Color.red(c) * 77 + Color.green(c) * 150 + Color.blue(c) * 29) shr 8
             }
-            cropN = AutoCrop.detect(lum, sw, sh, job.ratio)?.let { AutoCrop.withMargin(it, job.marginPct) }
+            cropN = AutoCrop.detect(lum, sw, sh)?.let { AutoCrop.withMargin(it, job.marginMm, sw, sh) }
         }
         val rect = cropN?.let { c ->
             val l = (c[0] * outW).roundToInt().coerceIn(0, outW - 1)
@@ -2957,10 +2900,8 @@ class MainActivity : AppCompatActivity() {
         /** Taille du carré de pipette, en fraction du petit côté de l'aperçu. */
         const val RETICLE_FRACTION = 0.06f
 
-        const val FREE_PROFILES = ProfileStore.FREE_CUSTOM_PROFILES
-
-        /** Repère du cadenas or dans une tuile. */
-        const val LOCK_TAG = "lock"
+        /** Opacité de ce qui est réservé à Pro (grisé). */
+        const val LOCKED_ALPHA = 0.38f
 
         /** Durée d'affichage de la flèche de rotation après une photo. */
         const val ROTATE_WINDOW_MS = 6000L

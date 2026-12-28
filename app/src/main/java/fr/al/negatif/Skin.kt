@@ -18,6 +18,7 @@ import android.text.style.RelativeSizeSpan
 import android.text.style.TypefaceSpan
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.animation.DecelerateInterpolator
@@ -338,8 +339,22 @@ class Skin(private val ctx: Context) {
     // ------------------------------------------------------------ boîtes de dialogue
 
     /** À appeler juste après show(). */
+    /** Nouveau titre d'une fenêtre déjà habillée (même style que dialog()). */
+    fun retitle(d: AlertDialog, title: String) {
+        val titleId = ctx.resources.getIdentifier("alertTitle", "id", ctx.packageName)
+        if (titleId != 0) d.findViewById<TextView>(titleId)?.text = lockup(title)
+    }
+
     fun dialog(d: AlertDialog) {
-        d.window?.setBackgroundDrawable(InsetDrawable(GradientDrawable().apply { setColor(panel) }, dpi(16f)))
+        val inset = dpi(16f)
+        d.window?.setBackgroundDrawable(InsetDrawable(GradientDrawable().apply { setColor(panel) }, inset))
+        // Toucher hors du panneau ferme la fenêtre, y compris la marge transparente qui l'entoure.
+        d.setCanceledOnTouchOutside(true)
+        d.window?.decorView?.setOnTouchListener { v, e ->
+            val outside = e.x < inset || e.y < inset || e.x > v.width - inset || e.y > v.height - inset
+            if (outside && e.action == MotionEvent.ACTION_UP) d.cancel()
+            outside
+        }
         val titleId = ctx.resources.getIdentifier("alertTitle", "id", ctx.packageName)
         if (titleId != 0) {
             d.findViewById<TextView>(titleId)?.let { t ->

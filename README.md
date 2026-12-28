@@ -26,14 +26,15 @@ Open > ce dossier, brancher le Pixel (débogage USB activé), Run ▶.
 - Les boutons réagissent tout de suite ; seuls les profils se remplissent par le bas.
 
 ### Profils
-- `Normal` (diapositive, objet) et `Inversé` (négatif brut) sont fixes.
-- Trois profils perso de départ, un par type de négatif : `C-41` (couleur, masque orange), `N&B`, `ECN-2` (cinéma). Points de départ à affiner.
-- Toucher un profil perso déjà choisi (il porte un crayon) ouvre ses réglages. Appui long aussi.
+- Ordre : `Normal`, `Inversé`, `C-41`, `ECN-2`, `N&B`, puis les profils custom, puis le bouton « Profil custom ».
+- `Normal` (diapositive, objet) et `Inversé` (négatif brut) ne se modifient pas. Les deux sont disponibles en gratuit.
+- `C-41` (couleur, masque orange), `ECN-2` (cinéma) et `N&B` : profils de départ, à affiner. Les modifier est réservé à Pro.
+- Avec Pro, toucher un profil modifiable déjà choisi (il porte un crayon) ouvre ses réglages. Appui long aussi.
   1. Pipette : le petit carré central sur le bord non exposé du film, puis appuyer.
   2. Cadrer une vue, `Auto` : cale les niveaux de chaque couleur.
   3. Exposition, contraste, saturation, rouge, vert, bleu. Toucher l'icône d'un curseur le remet à zéro.
   4. Inversion et balance des blancs en icônes.
-- `+` crée un profil (3 perso en gratuit, illimités en Pro).
+- « Profil custom » crée un profil (Pro). En gratuit, il est grisé et explique ce que permettent les profils custom, avec l'offre Pro.
 
 ### Déclenchement
 Le bouton à droite du déclencheur change de mode (appui long = réglages) : manuel, minuteur, stable (photo dès que le négatif ne bouge plus), voix.
@@ -45,12 +46,12 @@ Minuteur et stable : le déclencheur démarre et arrête (carré = en cours). Vo
 
 ### Réglages
 Section « Déclencheur » : une tuile par mode, la phrase qui dit ce qu'il fait et son réglage. Puis :
-- recadrage auto, avec le format du film (Auto, 24x36, 18x24, 6x4,5, 6x6, 6x7) et la marge ;
+- recadrage auto et sa marge en mm sur le film (-1,5 à +3 mm) ;
 - garder le négatif, son du déclencheur (imposé dans les pays qui l'exigent) ;
-- après la ligne, la section Pro : qualité JPEG (80 à 100 ; 95 sans Pro), RAW (DNG), bloquer l'exposition et sa correction, niveau à bulle, puis l'achat ;
+- après la ligne, la section Pro : qualité JPEG (80 à 100 ; 95 sans Pro), RAW (DNG), bloquer l'exposition et sa correction, niveau à bulle, puis l'achat. Sans Pro, tout ce bloc est grisé et un appui ouvre l'offre ;
 - conseils de prise de vue (en anglais).
 
-Un cadenas or marque ce qui est réservé à Pro.
+Ce qui est réservé à Pro est grisé (dans les réglages et le menu de la série). Toucher en dehors d'une fenêtre la ferme.
 
 ### RAW (Pro)
 - Chaque déclenchement enregistre aussi le négatif brut du capteur en DNG (`<nom>_001_raw.dng`) dans le dossier de la série, sans inversion, profil, recadrage ni rotation : à inverser dans Lightroom ou Negative Lab Pro.
@@ -74,15 +75,16 @@ Un cadenas or marque ce qui est réservé à Pro.
 
 ### Recadrage automatique
 - La vue est cherchée entre les deux bandes de séparation (noires une fois inversées) et les bords du film, que la source lumineuse soit visible ou cachée par un porte-négatif.
-- Si un noir de l'image touche un bord, la largeur de la bande d'en face sert de référence (les deux séparations d'une vue ont la même largeur).
-- Avec un format choisi dans les réglages, les proportions de la vue sont imposées : plus fiable quand un noir se confond avec le support. Laisser « Auto » si les formats sont mélangés.
-- Réglages : marge de -5 à +10 %.
+- Le niveau du support est cherché sur toute la plage de luminosité : ça marche même quand la table lumineuse occupe la moitié de l'image.
+- Si un noir de l'image touche un bord, la largeur de la bande d'en face sert de référence (les deux séparations d'une vue ont la même largeur). À égalité, la vue la plus proche du centre l'emporte.
+- L'aperçu analyse une image de 320 x 240 pour voir les bandes fines.
+- Réglages : marge en mm sur le film, de -1,5 à +3 mm. L'échelle vient de la vue : 24 mm sur le petit côté (24x36), 56 mm pour les vues presque carrées (6x6, 6x7).
 
 ### Rotation
 - La photo suit l'écran. Après chaque photo, une flèche apparaît 6 secondes : un appui tourne la photo de 90° et la rotation est retenue pour la suite de la série.
 
 ### Version gratuite et Pro
-- Pro (achat unique Google Play) : minuteur, stable, voix, profils perso illimités, planche contact, import, qualité JPEG, RAW (DNG), exposition bloquée et sa correction, niveau. Les fonctions Pro portent un cadenas or.
+- Pro (achat unique Google Play) : minuteur, stable, voix, profils custom et modification des profils, planche contact, import, qualité JPEG, RAW (DNG), exposition bloquée et sa correction, niveau. Ce qui est Pro est grisé.
 - Builds de test : Pro débloqué d'office ; Réglages > « Simuler la version gratuite ».
 - Publication : voir le tuto « Négatif : build et publication Android ».
 
@@ -100,4 +102,5 @@ Kotlin, CameraX 1.5, Google Play Billing 9.2, AGP 9.5, compileSdk 36, minSdk 31.
 - `FrameEdit`, `CropMath`, `EditRender`, `CropEditView` : retouche d'une vue.
 - `Skin`, `SkinDrawables`, `LevelView` : habillage noir et or, boutons immédiats, profils qui se remplissent par le bas, niveau à bulle.
 - Polices (licence SIL OFL) dans `assets/fonts`, icônes Material Symbols (Google, licence Apache 2.0) dans `res/drawable/ic_*.xml`.
+- Icône de l'appli : icône adaptative (`mipmap-anydpi-v26/ic_launcher.xml`), fond orange `ic_launcher_bg`, avant-plan `mipmap-*/ic_launcher_fg.png` (anneau blanc, moitié photo de film, moitié orange), version monochrome `drawable/ic_launcher_mono.xml` pour les icônes à thème. Pour Google Play : `negatif-play-512.png`.
 - `confidentialite.html` : politique de confidentialité à mettre en ligne pour Google Play (remplacer VOTRE_EMAIL).

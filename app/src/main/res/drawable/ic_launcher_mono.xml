@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Icône monochrome (Android 13+, icônes à thème) : anneau, barre verticale, moitié droite pleine. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,26.5 A27.5,27.5 0 1,1 54,81.5 A27.5,27.5 0 1,1 54,26.5 Z"
+        android:strokeWidth="1.8"
+        android:strokeColor="#FFFFFFFF" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M53.25,25.6 H54.75 V82.4 H53.25 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M54,27.4 A26.6,26.6 0 0,1 54,80.6 Z" />
+</vector>

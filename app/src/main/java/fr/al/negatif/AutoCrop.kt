@@ -16,7 +16,7 @@ import kotlin.math.min
  *
  * Le niveau du support n'est pas connu d'avance (source visible ou cachée, film couleur ou N&B) :
  * on essaie plusieurs niveaux et on garde le cadre le plus net (bandes franches autour, image dedans,
- * proportions d'une vue de film). Si le format du film est connu, ses proportions sont imposées.
+ * proportions d'une vue de film, centre de l'image dedans).
  */
 object AutoCrop {
 
@@ -34,14 +34,10 @@ object AutoCrop {
 
     private class Found(val rect: FloatArray, val score: Float)
 
-    /**
-     * Retourne [gauche, haut, droite, bas] normalisés (0..1), ou null si rien de fiable.
-     * [ratio] = grand côté / petit côté de la vue si le format est connu (1,5 pour du 24x36), 0 sinon.
-     */
-    fun detect(lum: IntArray, w: Int, h: Int, ratio: Float = 0f): FloatArray? = search(lum, w, h, ratio)?.rect
+    /** Retourne [gauche, haut, droite, bas] normalisés (0..1), ou null si rien de fiable. */
+    fun detect(lum: IntArray, w: Int, h: Int): FloatArray? = search(lum, w, h)?.rect
 
-    private fun search(lum: IntArray, w: Int, h: Int, ratio: Float): Found? {
-        val ratios = if (ratio > 0f) floatArrayOf(ratio, 1f / ratio) else RATIOS
+    private fun search(lum: IntArray, w: Int, h: Int): Found? {
         val n = w * h
         if (w < 16 || h < 16 || lum.size < n) return null
         val hist = IntArray(256)
@@ -49,13 +45,20 @@ object AutoCrop {
         val top = percentile(hist, n, 0.995f)
         if (top < 40) return null
 
-        // Niveaux du support à essayer : des quantiles hauts, sans doublons proches.
-        val levels = ArrayList<Int>()
-        for (q in floatArrayOf(0.5f, 0.6f, 0.7f, 0.78f, 0.85f, 0.9f, 0.94f, 0.97f, 0.99f)) {
-            val v = percentile(hist, n, q)
-            if (v < top * 0.3f) continue
-            if (levels.isEmpty() || v > levels.last() * 1.04f) levels += v
+        // Niveaux du support à essayer : régulièrement répartis entre 30 % et 100 % du plus clair.
+        // (Pas des quantiles : quand la table lumineuse occupe la moitié de l'image, le support
+        // tombe bien en dessous de la médiane.)
+        val set = sortedSetOf<Int>()
+        var v = top * 0.3f
+        while (v <= top * 1.001f) {
+            set += v.toInt()
+            v *= 1f + TOL
         }
+        for (q in floatArrayOf(0.5f, 0.6f, 0.7f, 0.78f, 0.85f, 0.9f, 0.94f, 0.97f, 0.99f)) {
+            val p = percentile(hist, n, q)
+            if (p >= top * 0.3f) set += p
+        }
+        val levels = set.toList()
         val border = BooleanArray(n)
         val film = BooleanArray(n) // support nu : ni source lumineuse, ni cache
         var best: Found? = null
@@ -70,8 +73,7 @@ object AutoCrop {
             }
             val r = frame(border, w, h) ?: continue
             balance(border, film, w, h, r)
-            if (ratio > 0f) fit(border, film, w, h, r, ratios)
-            val s = score(border, w, h, r, ratios, if (ratio > 0f) 3f else 1.5f)
+            val s = score(border, w, h, r)
             if (best == null || s > best.score) best = Found(
                 floatArrayOf(r[0].toFloat() / w, r[1].toFloat() / h, r[2].toFloat() / w, r[3].toFloat() / h), s
             )
@@ -143,47 +145,6 @@ object AutoCrop {
         }
     }
 
-    /**
-     * Format connu : si la vue est trop courte dans un sens, un noir de l'image s'est confondu avec
-     * le support. On l'allonge dans les bandes voisines (la plus large d'abord) jusqu'aux bonnes
-     * proportions. Rien du côté où la vue touche le bord de l'image : elle peut y être coupée.
-     */
-    private fun fit(border: BooleanArray, film: BooleanArray, w: Int, h: Int, r: IntArray, ratios: FloatArray) {
-        val width = r[2] - r[0]
-        val height = r[3] - r[1]
-        val aspect = width.toFloat() / height
-        var q = ratios[0]
-        for (v in ratios) if (abs(ln(aspect / v)) < abs(ln(aspect / q))) q = v
-        if (abs(ln(aspect / q)) < 0.04f) return
-        val rows = aspect > q // trop large : il manque de la hauteur
-        val lo = if (rows) 1 else 0
-        val hi = if (rows) 3 else 2
-        val size = if (rows) h else w
-        if (r[lo] <= 0 || r[hi] >= size) return
-        fun isBand(i: Int) = if (rows) {
-            fraction(border, w, i, r[0], r[2], true) >= BAND && fraction(film, w, i, r[0], r[2], true) >= 0.35f
-        } else {
-            fraction(border, w, i, r[1], r[3], false) >= BAND && fraction(film, w, i, r[1], r[3], false) >= 0.35f
-        }
-        var a = r[lo]
-        while (a > 0 && isBand(a - 1)) a--
-        var b = r[hi]
-        while (b < size && isBand(b)) b++
-        val before = r[lo] - a
-        val after = b - r[hi]
-        // On garde au moins un peu de bande de chaque côté (le vrai bord du film ou la séparation).
-        val keep = max(1, (min(before, after) * 0.5f).toInt())
-        var need = (if (rows) width / q - height else height * q - width).toInt()
-        val first = if (before >= after) lo else hi
-        for (side in intArrayOf(first, if (first == lo) hi else lo)) {
-            if (need <= 0) break
-            val room = (if (side == lo) before else after) - keep
-            val take = min(need, max(0, room))
-            if (side == lo) r[lo] -= take else r[hi] += take
-            need -= take
-        }
-    }
-
     /** Fraction de pixels « bord » sur une ligne (row = true) ou une colonne, entre [a] et [b]. */
     private fun fraction(border: BooleanArray, w: Int, line: Int, a: Int, b: Int, row: Boolean): Float {
         if (b <= a) return 1f
@@ -201,7 +162,7 @@ object AutoCrop {
      * Qualité d'un cadre : bandes franches juste dehors, image juste dedans, proportions d'une vue,
      * centre de l'image dedans.
      */
-    private fun score(border: BooleanArray, w: Int, h: Int, r: IntArray, ratios: FloatArray, weight: Float): Float {
+    private fun score(border: BooleanArray, w: Int, h: Int, r: IntArray): Float {
         val (x0, y0, x1, y1) = r
         val bw = max(1, ((x1 - x0) * 0.02f).toInt())
         val bh = max(1, ((y1 - y0) * 0.02f).toInt())
@@ -239,15 +200,27 @@ object AutoCrop {
         inside /= 4f
         val aspect = (x1 - x0).toFloat() / (y1 - y0)
         var dev = Float.MAX_VALUE
-        for (q in ratios) dev = min(dev, abs(ln(aspect / q)))
+        for (q in RATIOS) dev = min(dev, abs(ln(aspect / q)))
         val area = (x1 - x0).toFloat() * (y1 - y0) / (w * h)
-        return outside + 0.6f * inside - weight * dev + 0.3f * area
+        // La vue cherchée est celle qu'on vise : son centre doit être près du centre de l'image.
+        val off = max(abs((x0 + x1) / 2f - w / 2f) / (x1 - x0), abs((y0 + y1) / 2f - h / 2f) / (y1 - y0))
+        return outside + 0.6f * inside - 1.5f * dev + 0.3f * area - 0.6f * off
     }
 
-    /** Marge en % de la taille du cadre : positive = plus large, négative = rogne plus. */
-    fun withMargin(r: FloatArray, marginPct: Float): FloatArray {
-        val mx = (r[2] - r[0]) * marginPct / 100f
-        val my = (r[3] - r[1]) * marginPct / 100f
+    /**
+     * Marge en mm sur le film : positive = plus large, négative = rogne plus. [w] x [h] = taille de
+     * l'image où le cadre [r] a été trouvé. L'échelle vient de la vue elle-même : petit côté de 24 mm
+     * (24x36), ou 56 mm pour les vues presque carrées (6x6, 6x7).
+     */
+    fun withMargin(r: FloatArray, mm: Float, w: Int, h: Int): FloatArray {
+        val pw = (r[2] - r[0]) * w
+        val ph = (r[3] - r[1]) * h
+        val short = min(pw, ph)
+        if (short <= 0f) return r.copyOf()
+        val shortMm = if (max(pw, ph) / short >= 1.28f) 24f else 56f
+        val px = mm * short / shortMm
+        val mx = px / w
+        val my = px / h
         return floatArrayOf(
             (r[0] - mx).coerceIn(0f, 1f),
             (r[1] - my).coerceIn(0f, 1f),

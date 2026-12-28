@@ -30,57 +30,78 @@ object Media {
     /** Plafond de taille pour décoder une image en entier (évite de saturer la mémoire). */
     const val MAX_PIXELS = 26_000_000L
 
-    private val FRAME = Regex("_(\\d{3,})\\.jpg$", RegexOption.IGNORE_CASE)
-    private val NEGATIVE = Regex("_(\\d{3,})_negatif\\.jpg$", RegexOption.IGNORE_CASE)
+    // Si un fichier du même nom existe déjà dans le dossier (par exemple laissé par une ancienne
+    // installation de l'appli), Android enregistre la nouvelle photo sous « nom (1).jpg » : ces
+    // variantes sont reconnues comme les autres.
+    private const val COPY = "(?: \\(\\d+\\))?"
+    private val FRAME = Regex("_(\\d{3,})$COPY\\.jpg$", RegexOption.IGNORE_CASE)
+    private val NEGATIVE = Regex("_(\\d{3,})_negatif$COPY\\.jpg$", RegexOption.IGNORE_CASE)
+    private val COVER = Regex("_pochette$COPY\\.jpg$", RegexOption.IGNORE_CASE)
+    private val SHEET = Regex("_planche$COPY\\.jpg$", RegexOption.IGNORE_CASE)
 
     private fun collection(): Uri = MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
 
     private fun withSlash(path: String) = path.trimEnd('/') + "/"
 
-    /**
-     * Fichiers de l'appli dans un dossier (ex. "Pictures/Negatif/Série 1"), triés par nom.
-     * Sans permission de lecture, Android ne montre que les fichiers créés par l'appli elle-même.
-     */
-    fun list(context: Context, relativePath: String): List<Item> {
-        val out = mutableListOf<Item>()
-        val projection = arrayOf(BaseColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME)
+    /** Fichiers de l'appli dans un dossier : identifiant MediaStore et nom, sans tri. */
+    private fun rows(context: Context, relativePath: String): List<Pair<Long, String>> {
+        val out = mutableListOf<Pair<Long, String>>()
         context.contentResolver.query(
             collection(),
-            projection,
+            arrayOf(BaseColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME),
             "${MediaStore.MediaColumns.RELATIVE_PATH} = ?",
             arrayOf(withSlash(relativePath)),
-            "${MediaStore.MediaColumns.DISPLAY_NAME} ASC",
+            null,
         )?.use { c ->
             val idCol = c.getColumnIndexOrThrow(BaseColumns._ID)
             val nameCol = c.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME)
             while (c.moveToNext()) {
                 val name = c.getString(nameCol) ?: continue
-                out += classify(ContentUris.withAppendedId(collection(), c.getLong(idCol)), name)
+                out += c.getLong(idCol) to name
             }
         }
         return out
     }
 
+    /**
+     * Fichiers de l'appli dans un dossier (ex. "Pictures/Negatif/Série 1"), triés par nom.
+     * Sans permission de lecture, Android ne montre que les fichiers créés par l'appli elle-même.
+     * Pour une même vue présente deux fois (« _003.jpg » et « _003 (1).jpg »), seul le fichier le
+     * plus récent est gardé.
+     */
+    fun list(context: Context, relativePath: String): List<Item> {
+        val newest = LinkedHashMap<String, Pair<Long, Item>>()
+        for ((id, name) in rows(context, relativePath)) {
+            val item = classify(ContentUris.withAppendedId(collection(), id), name)
+            val key = if (item.kind == Kind.OTHER) "o:$name" else "${item.kind}:${item.index}"
+            val old = newest[key]
+            if (old == null || id > old.first) newest[key] = id to item
+        }
+        return newest.values.map { it.second }.sortedBy { it.name.lowercase() }
+    }
+
     private fun classify(uri: Uri, name: String): Item {
-        if (name.endsWith("_pochette.jpg", ignoreCase = true)) return Item(uri, name, Kind.COVER, 0)
-        if (name.endsWith("_planche.jpg", ignoreCase = true)) return Item(uri, name, Kind.SHEET, 0)
+        if (COVER.containsMatchIn(name)) return Item(uri, name, Kind.COVER, 0)
+        if (SHEET.containsMatchIn(name)) return Item(uri, name, Kind.SHEET, 0)
         NEGATIVE.find(name)?.let { return Item(uri, name, Kind.NEGATIVE, it.groupValues[1].toInt()) }
         FRAME.find(name)?.let { return Item(uri, name, Kind.FRAME, it.groupValues[1].toInt()) }
         return Item(uri, name, Kind.OTHER, 0)
     }
 
-    /** Fichier de l'appli portant ce nom dans ce dossier, s'il existe. */
+    /** Le dossier contient-il déjà des fichiers de l'appli ? */
+    fun hasFiles(context: Context, relativePath: String): Boolean =
+        runCatching { rows(context, relativePath).isNotEmpty() }.getOrDefault(false)
+
+    /** Fichier de l'appli portant ce nom dans ce dossier (ou sa variante « nom (1) »), le plus récent. */
     fun find(context: Context, relativePath: String, name: String): Uri? {
-        context.contentResolver.query(
-            collection(),
-            arrayOf(BaseColumns._ID),
-            "${MediaStore.MediaColumns.RELATIVE_PATH} = ? AND ${MediaStore.MediaColumns.DISPLAY_NAME} = ?",
-            arrayOf(withSlash(relativePath), name),
-            null,
-        )?.use { c ->
-            if (c.moveToFirst()) return ContentUris.withAppendedId(collection(), c.getLong(0))
-        }
-        return null
+        val dot = name.lastIndexOf('.')
+        val stem = if (dot < 0) name else name.substring(0, dot)
+        val ext = if (dot < 0) "" else name.substring(dot)
+        val copy = Regex(Regex.escape(stem) + " \\(\\d+\\)" + Regex.escape(ext), RegexOption.IGNORE_CASE)
+        val id = rows(context, relativePath)
+            .filter { (_, n) -> n.equals(name, ignoreCase = true) || copy.matches(n) }
+            .maxOfOrNull { it.first } ?: return null
+        return ContentUris.withAppendedId(collection(), id)
     }
 
     /** Enregistre un JPEG ; replace = écrase le fichier du même nom s'il existe (reprise d'une vue). */

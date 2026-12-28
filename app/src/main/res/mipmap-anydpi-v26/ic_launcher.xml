@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Icône ronde sur fond transparent : le disque orange, l'anneau blanc, la moitié photo de film et
+     la moitié orange sont tous dans l'avant-plan, donc l'icône reste un rond quelle que soit la forme
+     d'icône du téléphone. Version monochrome pour les icônes à thème. -->
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
-    <background android:drawable="@color/ic_launcher_bg" />
-    <foreground android:drawable="@drawable/ic_launcher_foreground" />
-    <monochrome android:drawable="@drawable/ic_launcher_foreground" />
+    <background android:drawable="@android:color/transparent" />
+    <foreground android:drawable="@mipmap/ic_launcher_fg" />
+    <monochrome android:drawable="@drawable/ic_launcher_mono" />
 </adaptive-icon>
