@@ -15,6 +15,24 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      - name: Retirer les anciens fichiers qui ne font plus partie de l'appli
+        run: |
+          cd app
+          [ -f sources.sha256 ] || exit 0
+          find src/main -type f | sort > "$RUNNER_TEMP/presents.txt"
+          awk '{print $2}' sources.sha256 | sort > "$RUNNER_TEMP/attendus.txt"
+          comm -23 "$RUNNER_TEMP/presents.txt" "$RUNNER_TEMP/attendus.txt" | while read -r f; do
+            echo "retiré du build : app/$f"
+            rm -f "$f"
+          done
+
+      - name: Version
+        run: |
+          v=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
+          id=$( [ -f app/sources.sha256 ] && sha256sum app/sources.sha256 | cut -c1-6 || echo local )
+          echo "### Négatif $v · $id" >> "$GITHUB_STEP_SUMMARY"
+          echo "Même code que dans l'appli : Réglages, tout en bas." >> "$GITHUB_STEP_SUMMARY"
+
       - name: Compiler l'APK
         run: |
           chmod +x gradlew
@@ -24,3 +42,40 @@ jobs:
         with:
           name: Negatif-apk
           path: app/build/outputs/apk/debug/app-debug.apk
+
+  # Tests à part : l'APK se construit même si un test échoue. Rapports dans « Negatif-tests ».
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Retirer les anciens fichiers qui ne font plus partie de l'appli
+        run: |
+          cd app
+          [ -f sources.sha256 ] || exit 0
+          find src/main -type f | sort > "$RUNNER_TEMP/presents.txt"
+          awk '{print $2}' sources.sha256 | sort > "$RUNNER_TEMP/attendus.txt"
+          comm -23 "$RUNNER_TEMP/presents.txt" "$RUNNER_TEMP/attendus.txt" | while read -r f; do
+            echo "retiré du build : app/$f"
+            rm -f "$f"
+          done
+
+      - name: Tests de logique et analyse Android Lint
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon testDebugUnitTest lintDebug
+
+      - name: Rapports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Negatif-tests
+          path: |
+            app/build/reports/tests/testDebugUnitTest/
+            app/build/reports/lint-results-debug.html
+          if-no-files-found: ignore
