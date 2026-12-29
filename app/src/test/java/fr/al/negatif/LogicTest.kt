@@ -383,6 +383,9 @@ class SeriesTest {
         assertEquals("a b", SeriesStore.clean("  a/\\:*?\"<>| b  "))
         assertEquals("", SeriesStore.clean("..."))
         assertEquals("Roll_02-b", SeriesStore.clean("Roll_02-b"))
+        // Noms par défaut des autres langues : gardés tels quels.
+        for (n in listOf("Serie 1", "シリーズ 1", "系列 1", "Fotogramas año 1"))
+            assertEquals(n, SeriesStore.clean(n))
         // Coupé à 50 caractères, sans espace au bout.
         val long = SeriesStore.clean("a".repeat(49) + " bbbbbbbb")
         assertTrue(long.length <= 50)
@@ -471,10 +474,10 @@ class VoiceWordsTest {
 
     @Test
     fun triggers() {
-        for (p in listOf("top", "Top !", "TOP", "un top", "tope là", "taupe", "Tôp", "ok top go")) {
+        for (p in listOf("top", "Top !", "TOP", "un top", "tope là", "taupe", "Tôp", "ok top go", "Topp", "トップ", "はい、トップ", "拍照", "拍")) {
             assertTrue(p, VoiceWords.isTrigger(p))
         }
-        for (p in listOf("stop", "topaze", "photo", "", "toupie", "atop")) {
+        for (p in listOf("stop", "topaze", "photo", "", "toupie", "atop", "Foto", "写真", "照片", "ストップ")) {
             assertFalse(p, VoiceWords.isTrigger(p))
         }
     }

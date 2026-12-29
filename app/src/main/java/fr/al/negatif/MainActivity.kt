@@ -42,6 +42,7 @@ import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
 import android.util.Size
+import android.util.TypedValue
 import android.view.GestureDetector
 import android.view.Gravity
 import android.view.KeyEvent
@@ -1588,6 +1589,14 @@ class MainActivity : AppCompatActivity() {
             setPadding(0, dp(14), 0, 0)
         }, fullWidth())
 
+        // Version et empreinte des fichiers (voir app/sources.sha256) : sert à vérifier qu'on a la bonne version.
+        box.addView(TextView(this).apply {
+            text = "${getString(R.string.app_name)} ${BuildConfig.VERSION_NAME} · ${BuildConfig.SOURCE_ID}"
+            skin.help(this)
+            gravity = Gravity.CENTER
+            setPadding(0, dp(18), 0, 0)
+        }, fullWidth())
+
         settingsDialog = AlertDialog.Builder(this)
             .setTitle(R.string.settings_title)
             .setView(ScrollView(this).apply { addView(box) })
@@ -1642,11 +1651,13 @@ class MainActivity : AppCompatActivity() {
             setSingleLine(true)
         }
         inner.addView(img, LinearLayout.LayoutParams(dp(26), dp(26)))
-        inner.addView(text, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+        inner.addView(text, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             topMargin = dp(6)
         })
         box.addView(inner, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         skin.tile(box, img, text)
+        // Libellés longs (« Kontaktbogen », « Temporizador ») : le texte rétrécit pour tenir dans la tuile.
+        text.setAutoSizeTextTypeUniformWithConfiguration(7, 10, 1, TypedValue.COMPLEX_UNIT_SP)
         return box
     }
 

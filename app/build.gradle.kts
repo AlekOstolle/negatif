@@ -2,6 +2,16 @@ plugins {
     id("com.android.application")
 }
 
+// Liste des fichiers de l'appli et de leur empreinte (app/sources.sha256, livrée avec chaque version).
+// Son empreinte courte (6 caractères) s'affiche en bas des réglages : si c'est la bonne, tout est là.
+val sourceList: File = file("sources.sha256")
+val sourceId: String = if (sourceList.exists()) {
+    java.security.MessageDigest.getInstance("SHA-256").digest(sourceList.readBytes())
+        .joinToString("") { "%02x".format(it) }.take(6)
+} else {
+    "local"
+}
+
 android {
     namespace = "fr.al.negatif"
     compileSdk = 36
@@ -13,6 +23,11 @@ android {
         // Chaque build GitHub a un numéro plus grand que le précédent (obligatoire pour Google Play).
         versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()?.let { 100 + it } ?: 22
         versionName = "1.0"
+        buildConfigField("String", "SOURCE_ID", "\"$sourceId\"")
+    }
+
+    buildFeatures {
+        buildConfig = true
     }
 
     signingConfigs {
@@ -81,3 +96,31 @@ dependencies {
     // org.json réel : celui d'Android n'existe que sur le téléphone
     testImplementation("org.json:json:20240303")
 }
+
+// Avant chaque build : chaque fichier de sources.sha256 doit être présent et à jour.
+// Sinon le build échoue et liste les fichiers à renvoyer sur GitHub.
+val checkSources by tasks.registering {
+    description = "Vérifie que les fichiers envoyés sur GitHub sont ceux de la version."
+    val appDir = layout.projectDirectory
+    doLast {
+        val list = appDir.file("sources.sha256").asFile
+        if (!list.exists()) return@doLast
+        val bad = mutableListOf<String>()
+        for (line in list.readLines()) {
+            if (line.isBlank()) continue
+            val (hash, path) = line.trim().split(Regex("\\s+"), limit = 2)
+            val f = appDir.file(path).asFile
+            if (!f.exists()) {
+                bad += "manquant : app/$path"
+                continue
+            }
+            val actual = java.security.MessageDigest.getInstance("SHA-256").digest(f.readBytes())
+                .joinToString("") { "%02x".format(it) }
+            if (actual != hash) bad += "pas à jour : app/$path"
+        }
+        if (bad.isNotEmpty()) {
+            throw GradleException("Fichiers à renvoyer sur GitHub :\n" + bad.joinToString("\n"))
+        }
+    }
+}
+tasks.matching { it.name == "preBuild" }.configureEach { dependsOn(checkSources) }

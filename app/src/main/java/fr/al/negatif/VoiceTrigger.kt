@@ -157,10 +157,18 @@ object VoiceWords {
     private val NON_LETTERS = Regex("[^a-z]+")
     private val ACCENTS = Regex("\\p{Mn}+")
 
-    /** « top » et ce que la reconnaissance en fait parfois. */
-    val KEYWORDS = setOf("top", "tops", "tope", "topes", "toppe", "taupe", "taupes")
+    /** « top » et ce que la reconnaissance en fait parfois (dont « Topp » en allemand). */
+    val KEYWORDS = setOf("top", "tops", "tope", "topes", "toppe", "topp", "taupe", "taupes")
 
-    fun isTrigger(phrase: String): Boolean = normalize(phrase).split(NON_LETTERS).any { it in KEYWORDS }
+    /**
+     * Japonais et chinois s'écrivent sans espaces : on cherche le mot dans la phrase brute
+     * (avant normalisation, qui enlèverait le handakuten de « プ »).
+     * Japonais : « トップ » (top), mais pas « ストップ » (stop) ; chinois : « 拍 », dans « 拍照 » (prendre la photo).
+     */
+    private val CJK_KEYWORDS = listOf(Regex("(?<!ス)トップ"), Regex("拍"))
+
+    fun isTrigger(phrase: String): Boolean =
+        normalize(phrase).split(NON_LETTERS).any { it in KEYWORDS } || CJK_KEYWORDS.any { it.containsMatchIn(phrase) }
 
     private fun normalize(s: String): String =
         Normalizer.normalize(s.lowercase(), Normalizer.Form.NFD).replace(ACCENTS, "")

@@ -171,10 +171,12 @@
     <string name="wb_tungsten">Tungstène</string>
     <plurals name="frames">
         <item quantity="one">%1$d vue</item>
+        <item quantity="many">%1$d vues</item>
         <item quantity="other">%1$d vues</item>
     </plurals>
     <plurals name="negatives_imported">
         <item quantity="one">%1$d négatif importé</item>
+        <item quantity="many">%1$d négatifs importés</item>
         <item quantity="other">%1$d négatifs importés</item>
     </plurals>
 </resources>

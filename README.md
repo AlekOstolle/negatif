@@ -3,7 +3,7 @@
 Appli Android (pensée pour Pixel 9a) qui affiche la caméra en négatif : un négatif photo apparaît en positif, en direct.
 Profils couleur en un geste, déclenchement manuel, minuté, automatique ou à la voix, exposition bloquée, recadrage automatique, retouche après coup, séries rangées dans des dossiers séparés.
 
-Interface en icônes, en anglais par défaut et en français si le téléphone est en français (`res/values` et `res/values-fr`). Sur Android 13+, la langue peut aussi se choisir pour Négatif seule : Paramètres > Système > Langues > Langues des applications.
+Interface en icônes, en anglais par défaut, traduite en français, espagnol, allemand, japonais et chinois simplifié et traditionnel selon la langue du téléphone (`res/values`, `values-fr`, `values-es`, `values-de`, `values-ja`, `values-b+zh+Hans`, `values-b+zh+Hant`, générés par le même script). Commande vocale : « top » partout, « トップ » en japonais, « 拍照 » en chinois. Sur Android 13+, la langue peut aussi se choisir pour Négatif seule : Paramètres > Système > Langues > Langues des applications.
 
 Écrans : Android 12 et plus, en portrait. Tout est en dp avec une zone d'aperçu qui prend la place restante, les profils défilent si la rangée dépasse, et l'appli évite la barre d'état, la barre de navigation et l'encoche. Sur tablette ou pliable ouvert (Android 16), la propriété `PROPERTY_COMPAT_ALLOW_RESTRICTED_RESIZABILITY` garde le portrait (valable tant que l'appli vise l'API 36).
 
@@ -13,6 +13,8 @@ Interface en icônes, en anglais par défaut et en français si le téléphone e
 1. Envoyer le contenu de ce dossier à la racine du dépôt (Add file > Upload files, glisser le contenu, Commit changes).
 2. Onglet Actions : "Build APK" se lance tout seul. Télécharger l'artefact `Negatif-apk`.
 3. Sur le Pixel : ouvrir le zip, appuyer sur `app-debug.apk`, Installer.
+
+Vérifier la version : Réglages, tout en bas, « Négatif 1.0 · xxxxxx ». Les 6 caractères sont l'empreinte de `app/sources.sha256`, la liste des fichiers de la version ; le même code s'affiche sur la page du build GitHub. Si un fichier manque ou n'est pas à jour sur le dépôt, le build échoue et donne la liste des fichiers à renvoyer. Les anciens fichiers restés sur le dépôt sont retirés du build automatiquement.
 
 La clé de signature est incluse (`app/debug.keystore`) : les mises à jour s'installent par-dessus et gardent profils et séries.
 
@@ -101,10 +103,10 @@ Ce qui est réservé à Pro est grisé (dans les réglages et le menu de la sér
 ## Publier sur Google Play
 
 Version 1.0. Tout est dans `store/` :
-- `fiche-google-play.md` : textes de la fiche en français et en anglais (limites vérifiées), réglages « Contenu de l'appli », produit Pro `negatif_pro`, captures à faire, étapes de publication ;
+- `fiche-google-play.md` : textes de la fiche en français, anglais, espagnol, allemand, japonais et chinois (limites vérifiées), réglages « Contenu de l'appli », produit Pro `negatif_pro`, captures à faire, étapes de publication ;
 - `icone-512.png` et `banniere-1024x500-fr.png` / `-en.png`.
 
-L'AAB signé se construit avec le workflow « Build Play Store » (secrets `UPLOAD_KEYSTORE_BASE64` et `UPLOAD_PASSWORD`). Avant de publier `confidentialite.html`, remplacer `VOTRE_EMAIL`.
+Le workflow « Build Play Store » (secrets `UPLOAD_KEYSTORE_BASE64` et `UPLOAD_PASSWORD`) donne deux artefacts : `Negatif-play` (le fichier `.aab` à envoyer dans la Play Console) et `Negatif-final-apk` (la même appli en APK, pour l'essayer sur le téléphone ; désinstaller d'abord l'APK de test, la signature est différente). Avant de publier `confidentialite.html` et `cgu.html` (conditions d'utilisation, obligatoires pour un vendeur), remplacer `VOTRE_EMAIL`, et `MEDIATEUR` dans `cgu.html`.
 
 L'appli cible Android 16 (API 36), ce que Google Play exige des nouvelles applis depuis le 31 août 2026. En version publiée, Pro s'obtient seulement par l'achat ; le Pro d'office et « Simuler la version gratuite » n'existent que dans l'APK de test.
 
