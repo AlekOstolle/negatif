@@ -1,3 +1,6 @@
+// Import explicite : dans ce script, « java » désigne l'extension Gradle, pas le paquet java.*
+import java.security.MessageDigest
+
 plugins {
     id("com.android.application")
 }
@@ -6,7 +9,7 @@ plugins {
 // Son empreinte courte (6 caractères) s'affiche en bas des réglages : si c'est la bonne, tout est là.
 val sourceList: File = file("sources.sha256")
 val sourceId: String = if (sourceList.exists()) {
-    java.security.MessageDigest.getInstance("SHA-256").digest(sourceList.readBytes())
+    MessageDigest.getInstance("SHA-256").digest(sourceList.readBytes())
         .joinToString("") { "%02x".format(it) }.take(6)
 } else {
     "local"
@@ -72,11 +75,10 @@ android {
         unitTests.isReturnDefaultValues = true
     }
 
-    // Analyse Android Lint (./gradlew lintDebug) : rapport HTML, le job de tests échoue s'il trouve une erreur.
+    // Analyse Android Lint (./gradlew lintDebug) : rapport HTML toujours produit, le job de tests échoue s'il trouve une erreur.
     lint {
         abortOnError = true
         checkReleaseBuilds = false
-        htmlReport = true
     }
 }
 
@@ -99,7 +101,7 @@ dependencies {
 
 // Avant chaque build : chaque fichier de sources.sha256 doit être présent et à jour.
 // Sinon le build échoue et liste les fichiers à renvoyer sur GitHub.
-val checkSources by tasks.registering {
+val checkSources = tasks.register("checkSources") {
     description = "Vérifie que les fichiers envoyés sur GitHub sont ceux de la version."
     val appDir = layout.projectDirectory
     doLast {
@@ -114,7 +116,7 @@ val checkSources by tasks.registering {
                 bad += "manquant : app/$path"
                 continue
             }
-            val actual = java.security.MessageDigest.getInstance("SHA-256").digest(f.readBytes())
+            val actual = MessageDigest.getInstance("SHA-256").digest(f.readBytes())
                 .joinToString("") { "%02x".format(it) }
             if (actual != hash) bad += "pas à jour : app/$path"
         }
